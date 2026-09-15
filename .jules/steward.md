@@ -21,3 +21,4 @@ When a parameter (like `schema` in `GraphView` constructor) appears unused but s
 - Removed `static-tester` from `README.md` to prevent new users from misinterpreting internal testing tools as examples.
 - Corrected the `tsconfig.json` path that previously pointed to the non-existent `examples/static-tester` instead of `test/static-tester`.
 - Added the `@internal` tag to `traverseDfs` in `src/model.ts` to properly prevent it from appearing in TypeDoc-generated public API reference documentation.
+When replacing linear scans with heaps in hot paths, verify the benchmark performance impact. In this case, removing the O(N) linear scan and replacing it with RouteMinHeap resulted in significant performance improvements for large graph routing.

@@ -361,8 +361,78 @@ export function edgeEndpoints(
   };
 }
 
+
+/**
+ * An internal node type used for A* pathfinding during orthogonal edge routing.
+ * @internal
+ */
+type RouteNode = {
+  xIdx: number;
+  yIdx: number;
+  g: number;
+  f: number;
+  parent: RouteNode | null;
+  dirX: number;
+  dirY: number;
+  dir: number;
+};
+
+/**
+ * A MinHeap implementation for RouteNode objects to provide O(log N) extraction
+ * based on the 'f' score.
+ * @internal
+ */
+class RouteMinHeap {
+  readonly data: RouteNode[] = [];
+
+  push(val: RouteNode) {
+    this.data.push(val);
+    this._up(this.data.length - 1);
+  }
+
+  pop(): RouteNode | undefined {
+    if (this.data.length === 0) return undefined;
+    const top = this.data[0];
+    const bottom = this.data.pop()!;
+    if (this.data.length > 0) {
+      this.data[0] = bottom;
+      this._down(0);
+    }
+    return top;
+  }
+
+  private _up(i: number) {
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (this.data[p].f <= this.data[i].f) break;
+      const tmp = this.data[p];
+      this.data[p] = this.data[i];
+      this.data[i] = tmp;
+      i = p;
+    }
+  }
+
+  private _down(i: number) {
+    const len = this.data.length;
+    const half = len >> 1;
+    while (i < half) {
+      let left = (i << 1) + 1;
+      const right = left + 1;
+      if (right < len && this.data[right].f < this.data[left].f) {
+        left = right;
+      }
+      if (this.data[i].f <= this.data[left].f) break;
+      const tmp = this.data[i];
+      this.data[i] = this.data[left];
+      this.data[left] = tmp;
+      i = left;
+    }
+  }
+}
+
 /**
  * Routes an edge orthogonally between two points while avoiding node obstacles.
+
  *
  * This function uses an A* pathfinding algorithm over a dynamically generated
  * orthogonal grid. The grid is constructed from the coordinates of the nodes,
@@ -474,7 +544,6 @@ export function routeEdgeOrthogonal(
   }
   yCoords.sort((a, b) => a - b);
 
-  type Node = { xIdx: number; yIdx: number; g: number; f: number; parent: Node | null; dirX: number; dirY: number; dir: number };
 
 
   const startXIdx = findClosestCoordinateIndex(xCoords, sourcePt.x);
@@ -510,7 +579,7 @@ export function routeEdgeOrthogonal(
     return true;
   };
 
-  const openList: Node[] = [];
+  const openList = new RouteMinHeap();
   const closedSet = new Uint8Array(xCoords.length * yCoords.length * 4);
 
   openList.push({ xIdx: startXIdx, yIdx: startYIdx, g: 0, f: 0, parent: null, dirX: 0, dirY: 1, dir: 1 });
@@ -518,24 +587,12 @@ export function routeEdgeOrthogonal(
   const allowedY1 = sourcePt.y + sourceVerticalOffset;
   const allowedY2 = targetPt.y - targetVerticalOffset;
 
-  while (openList.length > 0) {
-    // PERF(Bolt): O(N) linear scan + swap-pop is faster than O(N log N) sorting
-    let minIdx = 0;
-    let minF = openList[0].f;
-    for (let i = 1; i < openList.length; i++) {
-      if (openList[i].f < minF) {
-        minF = openList[i].f;
-        minIdx = i;
-      }
-    }
-    const lastIdx = openList.length - 1;
-    const curr = openList[minIdx];
-    openList[minIdx] = openList[lastIdx];
-    openList.pop();
+  while (openList.data.length > 0) {
+    const curr = openList.pop()!;
 
     if (curr.xIdx === endXIdx && curr.yIdx === endYIdx) {
       const path: Point[] = [];
-      let c: Node | null = curr;
+      let c: RouteNode | null = curr;
       while (c) {
         path.push({ x: xCoords[c.xIdx], y: yCoords[c.yIdx] });
         c = c.parent;
