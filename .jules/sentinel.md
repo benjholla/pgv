@@ -12,3 +12,7 @@
 **Vulnerability:** XSS via inline event handlers where the equals sign is obfuscated using zero-padded hexadecimal HTML entities (e.g., `&#x0003d;`).
 **Learning:** When sanitizing strings against XSS, stripping inline event handlers (`on*`) relies on regexes. If the regex does not account for zero-padded hex variations (`&#x0*3d;?`), attackers can bypass the filter and execute arbitrary code.
 **Prevention:** Ensure regex filters matching hexadecimal encoded characters explicitly allow for leading zeros (e.g., using `0*` like in `&#x0*3d;?`).
+## 2025-02-14 - Fix XSS CSS Expression bypass
+**Vulnerability:** The CSS expression strip logic in `sanitizeString` used the `\b` word boundary anchor (`/\bexpression\b\s*\(/gi`), which could be bypassed by injecting control characters or zero-width spaces within the "expression" keyword itself (e.g., `e\x00xpression(`).
+**Learning:** In JavaScript regexes, word boundaries (`\b`) are easily broken by injecting non-word characters. While HTML and JS engines might tolerate or ignore certain control characters, regex `\b` fails strictly on them.
+**Prevention:** Avoid `\b` when sanitizing keywords. Instead, use an explicit character-by-character pattern with optional whitespace/control character ranges between the characters, similar to how `on*` event handlers were secured (`/(^|[^a-z0-9])e[\s\x00-\x1F\x7F]*x.../gi`).
