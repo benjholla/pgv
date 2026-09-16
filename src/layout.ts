@@ -428,7 +428,7 @@ export function routeEdgeOrthogonal(
   if (maxRequiredSource > maxOffset && outTotal > 1) {
     const availableStagger = Math.max(0, maxOffset - minOffset);
     sourceVerticalOffset = minOffset + outIndex * (availableStagger / (outTotal - 1));
-  } else {
+  } else if (outTotal > 1 || outIndex > 0) { // If there are multiple edges or staggering is requested
     sourceVerticalOffset = Math.min(sourceVerticalOffset, maxOffset);
   }
 
@@ -437,7 +437,7 @@ export function routeEdgeOrthogonal(
   if (maxRequiredTarget > maxOffset && inTotal > 1) {
     const availableStagger = Math.max(0, maxOffset - minOffset);
     targetVerticalOffset = minOffset + inIndex * (availableStagger / (inTotal - 1));
-  } else {
+  } else if (inTotal > 1 || inIndex > 0) { // If there are multiple edges or staggering is requested
     targetVerticalOffset = Math.min(targetVerticalOffset, maxOffset);
   }
 
@@ -594,7 +594,13 @@ export function routeEdgeOrthogonal(
           } else {
             if (outIndex > inIndex && y1 === allowedY2) penalty += 10;
             else if (inIndex > outIndex && y1 === allowedY1) penalty += 10;
-            else if (outIndex === inIndex && y1 === allowedY2) penalty += 10;
+            else if (outIndex === inIndex) {
+              if (outIndex % 2 === 0) {
+                 if (y1 === allowedY2) penalty += 10;
+              } else {
+                 if (y1 === allowedY1) penalty += 10;
+              }
+            }
           }
         }
 
