@@ -1915,6 +1915,8 @@ export class GraphView {
     if (!this.#smartControlsExpanded) {
       const expandBtnGroup = document.createElement("div");
       expandBtnGroup.className = "pgv-control-group";
+      expandBtnGroup.setAttribute("role", "group");
+      expandBtnGroup.setAttribute("aria-label", "Expand smart controls");
 
       const expandBtn = this.#createControlButton({
         icon: "M4 4h16v16H4z", // window maximize
@@ -2030,6 +2032,8 @@ export class GraphView {
     // Set Origin Button (now an icon button using createControlButton)
     const originBtnGroup = document.createElement("div");
     originBtnGroup.className = "pgv-control-group";
+    originBtnGroup.setAttribute("role", "group");
+    originBtnGroup.setAttribute("aria-label", "Set smart origin controls");
 
     const originBtn = this.#createControlButton({
       icon: "M12 2v20m-10-10h20m-3 0a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z", // True Crosshair SVG
@@ -2229,6 +2233,8 @@ export class GraphView {
       if (type === "Reverse") {
         const shiftUpBtnGroup = document.createElement("div");
         shiftUpBtnGroup.className = "pgv-control-group";
+        shiftUpBtnGroup.setAttribute("role", "group");
+        shiftUpBtnGroup.setAttribute("aria-label", "Shift up smart steps controls");
 
         const shiftUpDisabled = this.#smartForwardSteps === 0;
         const shiftUpBtn = this.#createControlButton({
@@ -2258,6 +2264,8 @@ export class GraphView {
       } else {
         const shiftDownBtnGroup = document.createElement("div");
         shiftDownBtnGroup.className = "pgv-control-group";
+        shiftDownBtnGroup.setAttribute("role", "group");
+        shiftDownBtnGroup.setAttribute("aria-label", "Shift down smart steps controls");
 
         const shiftDownDisabled = this.#smartReverseSteps === 0;
         const shiftDownBtn = this.#createControlButton({
