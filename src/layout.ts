@@ -297,6 +297,79 @@ export function verticalLayout(
  * This structure holds the precise start, end, and intermediate joint points necessary
  * to draw an orthogonal line between two nodes, factoring in node bounds and staggering offsets.
  */
+type RouteNode = { xIdx: number; yIdx: number; g: number; f: number; parent: RouteNode | null; dirX: number; dirY: number; dir: number };
+
+/**
+ * PERF(Bolt): Custom Min-Heap implementation for the A* openList.
+ * Replaces an O(N) linear scan with an O(log N) extraction, drastically
+ * improving pathfinding speed on dense graphs with large open lists.
+ */
+class RouteMinHeap {
+  private data: RouteNode[] = [];
+
+  push(val: RouteNode) {
+    this.data.push(val);
+    this.bubbleUp(this.data.length - 1);
+  }
+
+  pop(): RouteNode | undefined {
+    if (this.data.length === 0) return undefined;
+    const min = this.data[0];
+    const last = this.data.pop()!;
+    if (this.data.length > 0) {
+      this.data[0] = last;
+      this.sinkDown(0);
+    }
+    return min;
+  }
+
+  get length() {
+    return this.data.length;
+  }
+
+  private bubbleUp(idx: number) {
+    const item = this.data[idx];
+    while (idx > 0) {
+      const parentIdx = (idx - 1) >> 1;
+      const parent = this.data[parentIdx];
+      if (item.f >= parent.f) break;
+      this.data[idx] = parent;
+      idx = parentIdx;
+    }
+    this.data[idx] = item;
+  }
+
+  private sinkDown(idx: number) {
+    const length = this.data.length;
+    const item = this.data[idx];
+    while (true) {
+      const leftIdx = (idx << 1) + 1;
+      const rightIdx = leftIdx + 1;
+      let swapIdx = -1;
+      let leftF = Infinity;
+
+      if (leftIdx < length) {
+        leftF = this.data[leftIdx].f;
+        if (leftF < item.f) {
+          swapIdx = leftIdx;
+        }
+      }
+
+      if (rightIdx < length) {
+        const rightF = this.data[rightIdx].f;
+        if (rightF < (swapIdx === -1 ? item.f : leftF)) {
+          swapIdx = rightIdx;
+        }
+      }
+
+      if (swapIdx === -1) break;
+      this.data[idx] = this.data[swapIdx];
+      idx = swapIdx;
+    }
+    this.data[idx] = item;
+  }
+}
+
 export interface EdgeEndpointsResult {
   /**
    * The start point of the edge.
@@ -474,9 +547,6 @@ export function routeEdgeOrthogonal(
   }
   yCoords.sort((a, b) => a - b);
 
-  type Node = { xIdx: number; yIdx: number; g: number; f: number; parent: Node | null; dirX: number; dirY: number; dir: number };
-
-
   const startXIdx = findClosestCoordinateIndex(xCoords, sourcePt.x);
   const startYIdx = findClosestCoordinateIndex(yCoords, sourcePt.y);
   const endXIdx = findClosestCoordinateIndex(xCoords, targetPt.x);
@@ -510,7 +580,7 @@ export function routeEdgeOrthogonal(
     return true;
   };
 
-  const openList: Node[] = [];
+  const openList = new RouteMinHeap();
   const closedSet = new Uint8Array(xCoords.length * yCoords.length * 4);
 
   openList.push({ xIdx: startXIdx, yIdx: startYIdx, g: 0, f: 0, parent: null, dirX: 0, dirY: 1, dir: 1 });
@@ -519,23 +589,12 @@ export function routeEdgeOrthogonal(
   const allowedY2 = targetPt.y - targetVerticalOffset;
 
   while (openList.length > 0) {
-    // PERF(Bolt): O(N) linear scan + swap-pop is faster than O(N log N) sorting
-    let minIdx = 0;
-    let minF = openList[0].f;
-    for (let i = 1; i < openList.length; i++) {
-      if (openList[i].f < minF) {
-        minF = openList[i].f;
-        minIdx = i;
-      }
-    }
-    const lastIdx = openList.length - 1;
-    const curr = openList[minIdx];
-    openList[minIdx] = openList[lastIdx];
-    openList.pop();
+    const curr = openList.pop();
+    if (!curr) break;
 
     if (curr.xIdx === endXIdx && curr.yIdx === endYIdx) {
       const path: Point[] = [];
-      let c: Node | null = curr;
+      let c: RouteNode | null = curr;
       while (c) {
         path.push({ x: xCoords[c.xIdx], y: yCoords[c.yIdx] });
         c = c.parent;
