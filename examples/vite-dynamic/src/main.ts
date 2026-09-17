@@ -2,6 +2,7 @@ import {
   createGraphSnapshot,
   GraphView,
   verticalLayout,
+  type GraphSchema,
   type GraphSnapshot,
   type GraphSnapshotJson,
   type SelectionState,
@@ -17,12 +18,12 @@ const applyDiffAddBtn = requireElement("#apply-diff-add");
 const applyDiffRemoveBtn = requireElement("#apply-diff-remove");
 
 let currentGraph: GraphSnapshot | null = null;
-let currentSchema: any = {};
+let currentSchema: GraphSchema = {};
 let currentSelection: SelectionState = {
   nodes: new Set(),
   edges: new Set(),
 };
-let graphView: any = null;
+let graphView: GraphView | null = null;
 
 const layoutOptions = {
   nodeWidth: 240,
