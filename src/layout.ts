@@ -88,6 +88,85 @@ export interface Size {
   readonly height: number;
 }
 
+interface RouteNode {
+  xIdx: number;
+  yIdx: number;
+  g: number;
+  f: number;
+  parent: RouteNode | null;
+  dirX: number;
+  dirY: number;
+  dir: number;
+}
+
+/**
+ * A MinHeap priority queue customized for RouteNode objects.
+ * Required for O(log N) minimum f-score extraction in the A* routing algorithm
+ * to ensure high performance on dense graphs.
+ */
+class RouteMinHeap {
+  private heap: RouteNode[] = [];
+
+  public get length(): number {
+    return this.heap.length;
+  }
+
+  public push(node: RouteNode): void {
+    this.heap.push(node);
+    let n = this.heap.length - 1;
+    const element = this.heap[n];
+    while (n > 0) {
+      const parentN = (n - 1) >> 1;
+      const parent = this.heap[parentN];
+      if (element.f >= parent.f) break;
+      this.heap[parentN] = element;
+      this.heap[n] = parent;
+      n = parentN;
+    }
+  }
+
+  public pop(): RouteNode | undefined {
+    const result = this.heap[0];
+    const end = this.heap.pop();
+    if (this.heap.length > 0 && end !== undefined) {
+      this.heap[0] = end;
+      let n = 0;
+      const length = this.heap.length;
+      const element = this.heap[0];
+      while (true) {
+        const leftChildN = (n << 1) + 1;
+        const rightChildN = leftChildN + 1;
+        let leftChild: RouteNode | undefined;
+        let rightChild: RouteNode | undefined;
+        let swap: number | null = null;
+
+        if (leftChildN < length) {
+          leftChild = this.heap[leftChildN];
+          if (leftChild.f < element.f) {
+            swap = leftChildN;
+          }
+        }
+
+        if (rightChildN < length) {
+          rightChild = this.heap[rightChildN];
+          if (
+            (swap === null && rightChild.f < element.f) ||
+            (swap !== null && leftChild !== undefined && rightChild.f < leftChild.f)
+          ) {
+            swap = rightChildN;
+          }
+        }
+
+        if (swap === null) break;
+        this.heap[n] = this.heap[swap];
+        this.heap[swap] = element;
+        n = swap;
+      }
+    }
+    return result;
+  }
+}
+
 /**
  * Routing hints used during A* orthogonal edge routing to stagger overlapping paths.
  *
@@ -474,9 +553,6 @@ export function routeEdgeOrthogonal(
   }
   yCoords.sort((a, b) => a - b);
 
-  type Node = { xIdx: number; yIdx: number; g: number; f: number; parent: Node | null; dirX: number; dirY: number; dir: number };
-
-
   const startXIdx = findClosestCoordinateIndex(xCoords, sourcePt.x);
   const startYIdx = findClosestCoordinateIndex(yCoords, sourcePt.y);
   const endXIdx = findClosestCoordinateIndex(xCoords, targetPt.x);
@@ -510,7 +586,7 @@ export function routeEdgeOrthogonal(
     return true;
   };
 
-  const openList: Node[] = [];
+  const openList = new RouteMinHeap();
   const closedSet = new Uint8Array(xCoords.length * yCoords.length * 4);
 
   openList.push({ xIdx: startXIdx, yIdx: startYIdx, g: 0, f: 0, parent: null, dirX: 0, dirY: 1, dir: 1 });
@@ -519,23 +595,11 @@ export function routeEdgeOrthogonal(
   const allowedY2 = targetPt.y - targetVerticalOffset;
 
   while (openList.length > 0) {
-    // PERF(Bolt): O(N) linear scan + swap-pop is faster than O(N log N) sorting
-    let minIdx = 0;
-    let minF = openList[0].f;
-    for (let i = 1; i < openList.length; i++) {
-      if (openList[i].f < minF) {
-        minF = openList[i].f;
-        minIdx = i;
-      }
-    }
-    const lastIdx = openList.length - 1;
-    const curr = openList[minIdx];
-    openList[minIdx] = openList[lastIdx];
-    openList.pop();
+    const curr = openList.pop()!;
 
     if (curr.xIdx === endXIdx && curr.yIdx === endYIdx) {
       const path: Point[] = [];
-      let c: Node | null = curr;
+      let c: RouteNode | null = curr;
       while (c) {
         path.push({ x: xCoords[c.xIdx], y: yCoords[c.yIdx] });
         c = c.parent;
