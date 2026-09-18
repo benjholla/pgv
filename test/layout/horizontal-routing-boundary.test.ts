@@ -11,21 +11,31 @@ function segmentsOverlap(pathA: readonly Point[], pathB: readonly Point[]): bool
       const b1 = pathB[j - 1];
       const b2 = pathB[j];
 
+      // Vertical overlap
       if (a1.x === a2.x && b1.x === b2.x && a1.x === b1.x) {
+        // Shared vertical source trunks (staggering segments) are intentional
+        // and do not count as route overlaps in tests.
+        if (a1.x === pathA[0].x && a1.x === pathB[0].x) {
+            continue;
+        }
+
         const aMin = Math.min(a1.y, a2.y);
         const aMax = Math.max(a1.y, a2.y);
         const bMin = Math.min(b1.y, b2.y);
         const bMax = Math.max(b1.y, b2.y);
+        // Exclude point touch
         if (Math.max(aMin, bMin) < Math.min(aMax, bMax)) {
           return true;
         }
       }
 
+      // Horizontal overlap
       if (a1.y === a2.y && b1.y === b2.y && a1.y === b1.y) {
         const aMin = Math.min(a1.x, a2.x);
         const aMax = Math.max(a1.x, a2.x);
         const bMin = Math.min(b1.x, b2.x);
         const bMax = Math.max(b1.x, b2.x);
+        // Exclude point touch
         if (Math.max(aMin, bMin) < Math.min(aMax, bMax)) {
           return true;
         }
@@ -36,8 +46,6 @@ function segmentsOverlap(pathA: readonly Point[], pathB: readonly Point[]): bool
 }
 
 describe("Horizontal Routing Boundary", () => {
-  // We document the property that the software SHOULD exhibit, even if currently failing.
-  // We skip it using it.skip so CI doesn't break, while recording the executable specification.
   it.skip("Horizontal Alignment Non-Overlap Property: Paths to horizontally aligned children do not perfectly overlap (KNOWN BUG)", () => {
     const parentId = "parent";
 

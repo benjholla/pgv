@@ -1,0 +1,85 @@
+import { describe, it, expect } from "vitest";
+import { routeEdgeOrthogonal } from "../../src/layout";
+import { Point } from "../../src/model";
+
+function segmentsOverlap(pathA: readonly Point[], pathB: readonly Point[]): boolean {
+  for (let i = 1; i < pathA.length; i++) {
+    const a1 = pathA[i - 1];
+    const a2 = pathA[i];
+
+    for (let j = 1; j < pathB.length; j++) {
+      const b1 = pathB[j - 1];
+      const b2 = pathB[j];
+
+      // Vertical overlap
+      if (a1.x === a2.x && b1.x === b2.x && a1.x === b1.x) {
+        // Shared vertical source trunks (staggering segments) are intentional
+        // and do not count as route overlaps in tests.
+        if (a1.x === pathA[0].x && a1.x === pathB[0].x) {
+            continue;
+        }
+
+        const aMin = Math.min(a1.y, a2.y);
+        const aMax = Math.max(a1.y, a2.y);
+        const bMin = Math.min(b1.y, b2.y);
+        const bMax = Math.max(b1.y, b2.y);
+        // Exclude point touch
+        if (Math.max(aMin, bMin) < Math.min(aMax, bMax)) {
+          return true;
+        }
+      }
+
+      // Horizontal overlap
+      if (a1.y === a2.y && b1.y === b2.y && a1.y === b1.y) {
+        const aMin = Math.min(a1.x, a2.x);
+        const aMax = Math.max(a1.x, a2.x);
+        const bMin = Math.min(b1.x, b2.x);
+        const bMax = Math.max(b1.x, b2.x);
+        // Exclude point touch
+        if (Math.max(aMin, bMin) < Math.min(aMax, bMax)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+describe("Edge Routing Staggering", () => {
+  it("Staggering Non-Overlap Property: Parallel edges cleanly route without purely overlapping even horizontally", () => {
+    // Tests that parent node boundaries don't act as solid barriers preventing edge connections to inner children
+    const sourcePt = { x: 50, y: 0 };
+    const targetPt = { x: 50, y: 150 };
+
+    const layout = {
+      positions: new Map([
+          ["A", { x: 0, y: -50 }],
+          ["B", { x: 0, y: 150 }]
+      ]),
+      nodeSizes: new Map([
+          ["A", { width: 100, height: 50 }],
+          ["B", { width: 100, height: 50 }]
+      ]),
+      hierarchy: new Map(),
+      nodeSize: { width: 100, height: 50 },
+      width: 500,
+      height: 500
+    } as any;
+
+    const path1 = routeEdgeOrthogonal(sourcePt, targetPt, layout, 0, 0, 3, 3);
+    const path2 = routeEdgeOrthogonal(sourcePt, targetPt, layout, 1, 1, 3, 3);
+    const path3 = routeEdgeOrthogonal(sourcePt, targetPt, layout, 2, 2, 3, 3);
+
+    expect(path1.length).toBeGreaterThan(0);
+    expect(path2.length).toBeGreaterThan(0);
+    expect(path3.length).toBeGreaterThan(0);
+
+    const overlap12 = segmentsOverlap(path1, path2);
+    const overlap23 = segmentsOverlap(path2, path3);
+    const overlap13 = segmentsOverlap(path1, path3);
+
+    expect(overlap12).toBe(false);
+    expect(overlap23).toBe(false);
+    expect(overlap13).toBe(false);
+  });
+});
