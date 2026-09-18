@@ -76,4 +76,12 @@ describe("sanitizeString XSS named entities bypass", () => {
     const result = sanitizeString(input);
     expect(result).toBe('<a target="_self" rel="opener">Link</a>');
   });
+
+  it("blocks CSS expression obfuscated with control characters", () => {
+    // Null byte injection bypass
+    expect(sanitizeString('style="x: e\x00xpression(alert(1))"')).toBe('style="x: blocked-expr(alert(1))"');
+
+    // Tab injection bypass
+    expect(sanitizeString('style="x: e\tx\tp\tr\te\ts\ts\ti\to\tn(alert(1))"')).toBe('style="x: blocked-expr(alert(1))"');
+  });
 });
