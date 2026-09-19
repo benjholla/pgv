@@ -23,3 +23,6 @@
 ## 2026-08-20 - [Structural Grouping for Interactive Controls]
 **Learning:** Multiple related interactive controls (like pan, zoom, miscellaneous, download, and history controls) visually grouped together must also be structurally grouped for screen readers using `role="group"` and an appropriate `aria-label` on their container element. Without this, non-visual users lose the spatial context of what the controls belong to.
 **Action:** When creating containers for grouped control buttons, always include `role="group"` and an `aria-label` describing the group's purpose.
+## 2026-08-21 - [Fix `:focus-visible` styles flattening node shadows]
+**Learning:** In `@pgv/graph-core`, when applying `:focus-visible` styles (such as a focus ring `box-shadow`) to interactive elements like `.pgv-graph-node`, the `box-shadow` declaration inherently overwrites any previously established box-shadows (e.g., the primary drop shadow `var(--pgv-node-shadow)`). This causes a jarring visual bug where nodes appear to "flatten" into the background the moment they receive keyboard focus.
+**Action:** When setting `box-shadow` for focus or selected states, ensure you restate the original base shadows (e.g., `box-shadow: var(--pgv-node-shadow), var(--pgv-focus-shadow);`) so that structural styling is not lost during interaction.

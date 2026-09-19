@@ -436,7 +436,7 @@
 
 .pgv-graph-node:focus-visible {
   outline: none;
-  box-shadow: var(--pgv-focus-shadow);
+  box-shadow: var(--pgv-node-shadow), var(--pgv-focus-shadow);
 }
 
 .pgv-graph-stage {
