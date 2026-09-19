@@ -377,6 +377,73 @@ export function edgeEndpoints(
  * @param layout The current layout containing node sizes and positions (obstacles).
  * @returns A readonly array of points defining the calculated orthogonal path.
  */
+type RouteNodeObj = { xIdx: number; yIdx: number; g: number; f: number; parent: RouteNodeObj | null; dirX: number; dirY: number; dir: number };
+
+class RouteMinHeap {
+  private heap: RouteNodeObj[];
+
+  constructor() {
+    this.heap = [];
+  }
+
+  push(node: RouteNodeObj) {
+    this.heap.push(node);
+    this.siftUp(this.heap.length - 1);
+  }
+
+  pop(): RouteNodeObj | undefined {
+    if (this.heap.length === 0) return undefined;
+    const result = this.heap[0];
+    const last = this.heap.pop();
+    if (this.heap.length > 0 && last !== undefined) {
+      this.heap[0] = last;
+      this.siftDown(0);
+    }
+    return result;
+  }
+
+  get length(): number {
+    return this.heap.length;
+  }
+
+  private siftUp(index: number) {
+    let curr = index;
+    while (curr > 0) {
+      const parent = (curr - 1) >>> 1;
+      if (this.heap[curr].f < this.heap[parent].f) {
+        const temp = this.heap[curr];
+        this.heap[curr] = this.heap[parent];
+        this.heap[parent] = temp;
+        curr = parent;
+      } else {
+        break;
+      }
+    }
+  }
+
+  private siftDown(index: number) {
+    const len = this.heap.length;
+    let curr = index;
+    while (true) {
+      const left = (curr << 1) + 1;
+      const right = (curr << 1) + 2;
+      let min = curr;
+
+      if (left < len && this.heap[left].f < this.heap[min].f) min = left;
+      if (right < len && this.heap[right].f < this.heap[min].f) min = right;
+
+      if (min !== curr) {
+        const temp = this.heap[curr];
+        this.heap[curr] = this.heap[min];
+        this.heap[min] = temp;
+        curr = min;
+      } else {
+        break;
+      }
+    }
+  }
+}
+
 export function routeEdgeOrthogonal(
   sourcePt: Point,
   targetPt: Point,
@@ -474,9 +541,6 @@ export function routeEdgeOrthogonal(
   }
   yCoords.sort((a, b) => a - b);
 
-  type Node = { xIdx: number; yIdx: number; g: number; f: number; parent: Node | null; dirX: number; dirY: number; dir: number };
-
-
   const startXIdx = findClosestCoordinateIndex(xCoords, sourcePt.x);
   const startYIdx = findClosestCoordinateIndex(yCoords, sourcePt.y);
   const endXIdx = findClosestCoordinateIndex(xCoords, targetPt.x);
@@ -510,7 +574,7 @@ export function routeEdgeOrthogonal(
     return true;
   };
 
-  const openList: Node[] = [];
+  const openList = new RouteMinHeap();
   const closedSet = new Uint8Array(xCoords.length * yCoords.length * 4);
 
   openList.push({ xIdx: startXIdx, yIdx: startYIdx, g: 0, f: 0, parent: null, dirX: 0, dirY: 1, dir: 1 });
@@ -519,23 +583,11 @@ export function routeEdgeOrthogonal(
   const allowedY2 = targetPt.y - targetVerticalOffset;
 
   while (openList.length > 0) {
-    // PERF(Bolt): O(N) linear scan + swap-pop is faster than O(N log N) sorting
-    let minIdx = 0;
-    let minF = openList[0].f;
-    for (let i = 1; i < openList.length; i++) {
-      if (openList[i].f < minF) {
-        minF = openList[i].f;
-        minIdx = i;
-      }
-    }
-    const lastIdx = openList.length - 1;
-    const curr = openList[minIdx];
-    openList[minIdx] = openList[lastIdx];
-    openList.pop();
+    const curr = openList.pop()!;
 
     if (curr.xIdx === endXIdx && curr.yIdx === endYIdx) {
       const path: Point[] = [];
-      let c: Node | null = curr;
+      let c: RouteNodeObj | null = curr;
       while (c) {
         path.push({ x: xCoords[c.xIdx], y: yCoords[c.yIdx] });
         c = c.parent;
@@ -594,7 +646,10 @@ export function routeEdgeOrthogonal(
           } else {
             if (outIndex > inIndex && y1 === allowedY2) penalty += 10;
             else if (inIndex > outIndex && y1 === allowedY1) penalty += 10;
-            else if (outIndex === inIndex && y1 === allowedY2) penalty += 10;
+            else if (outIndex === inIndex) {
+              if (outIndex % 2 === 0 && y1 === allowedY2) penalty += 10;
+              else if (outIndex % 2 !== 0 && y1 === allowedY1) penalty += 10;
+            }
           }
         }
 
