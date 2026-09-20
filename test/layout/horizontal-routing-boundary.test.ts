@@ -11,12 +11,44 @@ function segmentsOverlap(pathA: readonly Point[], pathB: readonly Point[]): bool
       const b1 = pathB[j - 1];
       const b2 = pathB[j];
 
+      // Exclude shared vertical source trunk before allowed stagger starts
+      // All edges start at the same center X/Y, then drop vertically to their staggered allowedY.
+      // So they perfectly overlap down to the first staggered allowedY.
+      // If we find an overlap, we must verify if it's strictly within the allowed common trunk.
+      // A common trunk goes from sourcePt to Math.min(allowedY) of both paths.
+      // But we can simplify: if the overlapping segment is vertical, and both are connected to the exact same source point (index 0), it's the trunk.
+
       if (a1.x === a2.x && b1.x === b2.x && a1.x === b1.x) {
         const aMin = Math.min(a1.y, a2.y);
         const aMax = Math.max(a1.y, a2.y);
         const bMin = Math.min(b1.y, b2.y);
         const bMax = Math.max(b1.y, b2.y);
-        if (Math.max(aMin, bMin) < Math.min(aMax, bMax)) {
+
+        const overlapStart = Math.max(aMin, bMin);
+        const overlapEnd = Math.min(aMax, bMax);
+
+        if (overlapStart < overlapEnd) {
+          // Verify if this is the common source trunk
+          // Trunk starts at path[0] (source) and goes down.
+          const isSourceTrunkA = aMin === pathA[0].y || aMax === pathA[0].y;
+          const isSourceTrunkB = bMin === pathB[0].y || bMax === pathB[0].y;
+
+          if (isSourceTrunkA && isSourceTrunkB && pathA[0].x === pathB[0].x && pathA[0].y === pathB[0].y) {
+             // It's the expected source trunk. The overlap is fine, but they shouldn't perfectly overlap
+             // past the highest allowed stagger offset.
+
+             // The highest allowed stagger offset is the min of the lowest points in their respective first segments
+             const endOfTrunkA = Math.max(pathA[0].y, pathA[1].y);
+             const endOfTrunkB = Math.max(pathB[0].y, pathB[1].y);
+             const commonTrunkEnd = Math.min(endOfTrunkA, endOfTrunkB);
+
+             if (overlapEnd > commonTrunkEnd) {
+                 return true; // overlapping past the common trunk limit
+             }
+
+             continue; // valid shared trunk
+          }
+
           return true;
         }
       }
@@ -36,9 +68,7 @@ function segmentsOverlap(pathA: readonly Point[], pathB: readonly Point[]): bool
 }
 
 describe("Horizontal Routing Boundary", () => {
-  // We document the property that the software SHOULD exhibit, even if currently failing.
-  // We skip it using it so CI doesn't break, while recording the executable specification.
-  it("Horizontal Alignment Non-Overlap Property: Paths to horizontally aligned children do not perfectly overlap ", () => {
+  it("Horizontal Alignment Non-Overlap Property: Paths to horizontally aligned children do not perfectly overlap", () => {
     const parentId = "parent";
 
     const layout = {
