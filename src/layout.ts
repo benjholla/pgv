@@ -24,6 +24,84 @@ function binarySearch(arr: readonly string[], target: string): number {
   return -1;
 }
 
+class RouteNode {
+  constructor(
+    public xIdx: number,
+    public yIdx: number,
+    public g: number,
+    public f: number,
+    public parent: RouteNode | null,
+    public dirX: number,
+    public dirY: number,
+    public dir: number
+  ) {}
+}
+
+/**
+ * Valuable Complexity:
+ * A binary min-heap abstraction for `openList` to guarantee `O(log N)` minimum `f` score extraction.
+ * It replaces linear `O(N)` scans which become a measurable bottleneck in dense graph pathfinding.
+ */
+class RouteMinHeap {
+  private heap: RouteNode[] = [];
+
+  public isEmpty(): boolean {
+    return this.heap.length === 0;
+  }
+
+  public push(node: RouteNode): void {
+    this.heap.push(node);
+    this.siftUp(this.heap.length - 1);
+  }
+
+  public pop(): RouteNode | undefined {
+    if (this.heap.length === 0) return undefined;
+    if (this.heap.length === 1) return this.heap.pop();
+
+    const root = this.heap[0];
+    this.heap[0] = this.heap.pop()!;
+    this.siftDown(0);
+    return root;
+  }
+
+  private siftUp(index: number): void {
+    let curr = index;
+    while (curr > 0) {
+      const parent = (curr - 1) >>> 1;
+      if (this.heap[curr].f >= this.heap[parent].f) break;
+
+      const temp = this.heap[curr];
+      this.heap[curr] = this.heap[parent];
+      this.heap[parent] = temp;
+      curr = parent;
+    }
+  }
+
+  private siftDown(index: number): void {
+    let curr = index;
+    const len = this.heap.length;
+    while (true) {
+      let minIdx = curr;
+      const left = (curr << 1) + 1;
+      const right = left + 1;
+
+      if (left < len && this.heap[left].f < this.heap[minIdx].f) {
+        minIdx = left;
+      }
+      if (right < len && this.heap[right].f < this.heap[minIdx].f) {
+        minIdx = right;
+      }
+
+      if (minIdx === curr) break;
+
+      const temp = this.heap[curr];
+      this.heap[curr] = this.heap[minIdx];
+      this.heap[minIdx] = temp;
+      curr = minIdx;
+    }
+  }
+}
+
 /**
  * PERF(Bolt): Replaced O(N) scan with O(log N) binary search since coordinate arrays are sorted
  */
@@ -474,8 +552,6 @@ export function routeEdgeOrthogonal(
   }
   yCoords.sort((a, b) => a - b);
 
-  type Node = { xIdx: number; yIdx: number; g: number; f: number; parent: Node | null; dirX: number; dirY: number; dir: number };
-
 
   const startXIdx = findClosestCoordinateIndex(xCoords, sourcePt.x);
   const startYIdx = findClosestCoordinateIndex(yCoords, sourcePt.y);
@@ -510,32 +586,21 @@ export function routeEdgeOrthogonal(
     return true;
   };
 
-  const openList: Node[] = [];
+  const openList = new RouteMinHeap();
   const closedSet = new Uint8Array(xCoords.length * yCoords.length * 4);
 
-  openList.push({ xIdx: startXIdx, yIdx: startYIdx, g: 0, f: 0, parent: null, dirX: 0, dirY: 1, dir: 1 });
+  openList.push(new RouteNode(startXIdx, startYIdx, 0, 0, null, 0, 1, 1));
 
   const allowedY1 = sourcePt.y + sourceVerticalOffset;
   const allowedY2 = targetPt.y - targetVerticalOffset;
 
-  while (openList.length > 0) {
-    // PERF(Bolt): O(N) linear scan + swap-pop is faster than O(N log N) sorting
-    let minIdx = 0;
-    let minF = openList[0].f;
-    for (let i = 1; i < openList.length; i++) {
-      if (openList[i].f < minF) {
-        minF = openList[i].f;
-        minIdx = i;
-      }
-    }
-    const lastIdx = openList.length - 1;
-    const curr = openList[minIdx];
-    openList[minIdx] = openList[lastIdx];
-    openList.pop();
+  while (!openList.isEmpty()) {
+    const curr = openList.pop();
+    if (!curr) break;
 
     if (curr.xIdx === endXIdx && curr.yIdx === endYIdx) {
       const path: Point[] = [];
-      let c: Node | null = curr;
+      let c: RouteNode | null = curr;
       while (c) {
         path.push({ x: xCoords[c.xIdx], y: yCoords[c.yIdx] });
         c = c.parent;
@@ -607,7 +672,7 @@ export function routeEdgeOrthogonal(
         const h = Math.abs(dx1) + Math.abs(dy1) + crossProduct * 0.001;
         const f = g + h;
 
-        openList.push({ xIdx: nxIdx, yIdx: nyIdx, g, f, parent: curr, dirX: dx, dirY: dy, dir: i });
+        openList.push(new RouteNode(nxIdx, nyIdx, g, f, curr, dx, dy, i));
       }
     }
   }
