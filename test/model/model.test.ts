@@ -237,6 +237,7 @@ describe("model", () => {
             nestedScriptTag: "<scr<script>ipt>alert(1)</script>",
             inlineEvent: "onclick=alert(1)",
             cssExpr: "expression(alert(1))",
+            cssExprBypass: "e\x00xpression(alert(1))",
             entityBypass: "&#x6A;avascript:alert(1)",
             entityDecBypass: "&#106;avascript:alert(1)",
             entityWithoutSemicolon: "&#x6A\navascript:alert(1)",
@@ -262,6 +263,7 @@ describe("model", () => {
       expect(attrs.nestedScriptTag).toBe("alert(1)");
       expect(attrs.inlineEvent).toBe("data-blocked=alert(1)");
       expect(attrs.cssExpr).toBe("blocked-expr(alert(1))");
+      expect(attrs.cssExprBypass).toBe("blocked-expr(alert(1))");
       expect(attrs.entityBypass).toBe("#blocked-uri");
       expect(attrs.entityDecBypass).toBe("#blocked-uri");
       expect(attrs.entityWithoutSemicolon).toBe("#blocked-uri");

@@ -12,3 +12,7 @@
 **Vulnerability:** XSS via inline event handlers where the equals sign is obfuscated using zero-padded hexadecimal HTML entities (e.g., `&#x0003d;`).
 **Learning:** When sanitizing strings against XSS, stripping inline event handlers (`on*`) relies on regexes. If the regex does not account for zero-padded hex variations (`&#x0*3d;?`), attackers can bypass the filter and execute arbitrary code.
 **Prevention:** Ensure regex filters matching hexadecimal encoded characters explicitly allow for leading zeros (e.g., using `0*` like in `&#x0*3d;?`).
+## 2024-05-24 - [Fix CSS Expression Obfuscation Bypass in SanitizeString]
+**Vulnerability:** XSS payload obfuscation using control characters embedded inside HTML attribute names or values (e.g., `e\x00xpression(alert(1))`).
+**Learning:** The boundary matching regex `\bexpression\b` is easily bypassed using control characters because `\b` fails to match when control characters disrupt word boundaries.
+**Prevention:** Avoid `\b` when stripping executable keywords. Use robust character-by-character matching with optional interleaved control characters instead (e.g., `/(^|[^a-z0-9])e[\s\x00-\x1F\x7F]*x.../gi`) to preserve prefix bounds while catching obfuscation tricks.
