@@ -12,3 +12,8 @@
 **Vulnerability:** XSS via inline event handlers where the equals sign is obfuscated using zero-padded hexadecimal HTML entities (e.g., `&#x0003d;`).
 **Learning:** When sanitizing strings against XSS, stripping inline event handlers (`on*`) relies on regexes. If the regex does not account for zero-padded hex variations (`&#x0*3d;?`), attackers can bypass the filter and execute arbitrary code.
 **Prevention:** Ensure regex filters matching hexadecimal encoded characters explicitly allow for leading zeros (e.g., using `0*` like in `&#x0*3d;?`).
+
+## 2024-05-27 - XSS Bypass via Control Characters in CSS Expressions
+**Vulnerability:** XSS via CSS expressions where control characters (like `\x00`, `\x09`) are injected within the `expression` keyword (e.g., `e\0xpression(...)`).
+**Learning:** When sanitizing CSS keywords, using the word boundary anchor `\b` fails if attackers inject non-word control characters or whitespace within the targeted word, breaking the boundary match.
+**Prevention:** Avoid `\b` for blocking CSS expressions. Use explicit character-by-character regex patterns that optionally match whitespace and control characters between the letters of the keyword (e.g., `/(^|[^a-z0-9])e[\s\x00-\x1F\x7F]*x.../gi`).
