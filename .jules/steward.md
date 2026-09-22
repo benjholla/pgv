@@ -21,3 +21,4 @@ When a parameter (like `schema` in `GraphView` constructor) appears unused but s
 - Removed `static-tester` from `README.md` to prevent new users from misinterpreting internal testing tools as examples.
 - Corrected the `tsconfig.json` path that previously pointed to the non-existent `examples/static-tester` instead of `test/static-tester`.
 - Added the `@internal` tag to `traverseDfs` in `src/model.ts` to properly prevent it from appearing in TypeDoc-generated public API reference documentation.
+In `@pgv/graph-core` e2e tests, avoid `any` types when interacting with Playwright or the browser environment. Import and use the `Page` type from `@playwright/test` for page arguments, and use strict unknown casting for global `window` injections (e.g., `(window as unknown as { myFunction: () => void })`) instead of `(window as any)`.

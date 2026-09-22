@@ -218,7 +218,7 @@ describe("model", () => {
     });
 
     it("throws on unsupported attribute value types", () => {
-      const invalidJson: any = {
+      const invalidJson: unknown = {
         nodes: [{ id: "n1", attributes: { obj: {} } }],
         edges: []
       };
