@@ -186,6 +186,107 @@ export interface LayoutSnapshot {
  * This is particularly useful when nodes use custom HTML rendering that requires more
  * space than the default settings provide, or when aiming for a specific visual density.
  */
+class RouteNode {
+  xIdx: number;
+  yIdx: number;
+  g: number;
+  f: number;
+  parent: RouteNode | null;
+  dirX: number;
+  dirY: number;
+  dir: number;
+
+  constructor(xIdx: number, yIdx: number, g: number, f: number, parent: RouteNode | null, dirX: number, dirY: number, dir: number) {
+    this.xIdx = xIdx;
+    this.yIdx = yIdx;
+    this.g = g;
+    this.f = f;
+    this.parent = parent;
+    this.dirX = dirX;
+    this.dirY = dirY;
+    this.dir = dir;
+  }
+}
+
+/**
+ * RouteMinHeap: Valuable Complexity
+ *
+ * This priority queue replaces the O(N) linear array scan previously used
+ * in A* pathfinding's `openList` extraction. On dense routing grids with
+ * thousands of coordinate nodes, an O(N) scan severely bottlenecks performance.
+ *
+ * A MinHeap ensures `O(log N)` extraction of the lowest `f`-score node and
+ * `O(log N)` insertions, which is critical for making `routeEdgeOrthogonal`
+ * performant over large coordinate spaces.
+ */
+class RouteMinHeap {
+  private heap: RouteNode[];
+
+  constructor() {
+    this.heap = [];
+  }
+
+  get length(): number {
+    return this.heap.length;
+  }
+
+  push(node: RouteNode): void {
+    this.heap.push(node);
+    this.siftUp(this.heap.length - 1);
+  }
+
+  pop(): RouteNode | undefined {
+    if (this.heap.length === 0) return undefined;
+    if (this.heap.length === 1) return this.heap.pop();
+    const result = this.heap[0];
+    this.heap[0] = this.heap.pop()!;
+    this.siftDown(0);
+    return result;
+  }
+
+  private siftUp(index: number): void {
+    let currentIndex = index;
+    while (currentIndex > 0) {
+      const parentIndex = (currentIndex - 1) >>> 1;
+      if (this.heap[currentIndex].f < this.heap[parentIndex].f) {
+        const temp = this.heap[currentIndex];
+        this.heap[currentIndex] = this.heap[parentIndex];
+        this.heap[parentIndex] = temp;
+        currentIndex = parentIndex;
+      } else {
+        break;
+      }
+    }
+  }
+
+  private siftDown(index: number): void {
+    let currentIndex = index;
+    const length = this.heap.length;
+    while (true) {
+      const leftIndex = (currentIndex << 1) + 1;
+      const rightIndex = (currentIndex << 1) + 2;
+      let smallestIndex = currentIndex;
+
+      if (leftIndex < length && this.heap[leftIndex].f < this.heap[smallestIndex].f) {
+        smallestIndex = leftIndex;
+      }
+
+      if (rightIndex < length && this.heap[rightIndex].f < this.heap[smallestIndex].f) {
+        smallestIndex = rightIndex;
+      }
+
+      if (smallestIndex !== currentIndex) {
+        const temp = this.heap[currentIndex];
+        this.heap[currentIndex] = this.heap[smallestIndex];
+        this.heap[smallestIndex] = temp;
+        currentIndex = smallestIndex;
+      } else {
+        break;
+      }
+    }
+  }
+}
+
 export interface VerticalLayoutOptions {
   /**
    * The width allocated for each node.
@@ -474,9 +575,6 @@ export function routeEdgeOrthogonal(
   }
   yCoords.sort((a, b) => a - b);
 
-  type Node = { xIdx: number; yIdx: number; g: number; f: number; parent: Node | null; dirX: number; dirY: number; dir: number };
-
-
   const startXIdx = findClosestCoordinateIndex(xCoords, sourcePt.x);
   const startYIdx = findClosestCoordinateIndex(yCoords, sourcePt.y);
   const endXIdx = findClosestCoordinateIndex(xCoords, targetPt.x);
@@ -510,32 +608,20 @@ export function routeEdgeOrthogonal(
     return true;
   };
 
-  const openList: Node[] = [];
+  const openList = new RouteMinHeap();
   const closedSet = new Uint8Array(xCoords.length * yCoords.length * 4);
 
-  openList.push({ xIdx: startXIdx, yIdx: startYIdx, g: 0, f: 0, parent: null, dirX: 0, dirY: 1, dir: 1 });
+  openList.push(new RouteNode(startXIdx, startYIdx, 0, 0, null, 0, 1, 1));
 
   const allowedY1 = sourcePt.y + sourceVerticalOffset;
   const allowedY2 = targetPt.y - targetVerticalOffset;
 
   while (openList.length > 0) {
-    // PERF(Bolt): O(N) linear scan + swap-pop is faster than O(N log N) sorting
-    let minIdx = 0;
-    let minF = openList[0].f;
-    for (let i = 1; i < openList.length; i++) {
-      if (openList[i].f < minF) {
-        minF = openList[i].f;
-        minIdx = i;
-      }
-    }
-    const lastIdx = openList.length - 1;
-    const curr = openList[minIdx];
-    openList[minIdx] = openList[lastIdx];
-    openList.pop();
+    const curr = openList.pop()!;
 
     if (curr.xIdx === endXIdx && curr.yIdx === endYIdx) {
       const path: Point[] = [];
-      let c: Node | null = curr;
+      let c: RouteNode | null = curr;
       while (c) {
         path.push({ x: xCoords[c.xIdx], y: yCoords[c.yIdx] });
         c = c.parent;
@@ -607,7 +693,7 @@ export function routeEdgeOrthogonal(
         const h = Math.abs(dx1) + Math.abs(dy1) + crossProduct * 0.001;
         const f = g + h;
 
-        openList.push({ xIdx: nxIdx, yIdx: nyIdx, g, f, parent: curr, dirX: dx, dirY: dy, dir: i });
+        openList.push(new RouteNode(nxIdx, nyIdx, g, f, curr, dx, dy, i));
       }
     }
   }
