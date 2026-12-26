@@ -29,6 +29,7 @@ export {
   graphDiffToJson,
   applyGraphDiff,
   invertGraphDiff,
+  serializeJsonForHtml,
 } from "./model";
 export type {
   EdgeRoutingHint,

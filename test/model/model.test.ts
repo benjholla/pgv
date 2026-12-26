@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { createGraphSnapshot, createGraphDiff, graphSnapshotToJson, applyGraphDiff, graphDiffToJson, GraphModelError, GraphSnapshotJson, GraphDiffJson, sanitizeString } from "../../src/model";
+import { createGraphSnapshot, createGraphDiff, graphSnapshotToJson, applyGraphDiff, graphDiffToJson, GraphModelError, GraphSnapshotJson, GraphDiffJson } from "../../src/model";
 
 describe("model", () => {
   describe("Domain Properties of Graph Model", () => {
@@ -203,20 +203,6 @@ describe("model", () => {
       })).toThrow(/non-empty string/);
     });
 
-    it("throws TypeError if sanitizeString is passed a non-string directly", () => {
-      // We exported sanitizeString specifically to test this internal defensive invariant
-      expect(() => sanitizeString(123 as unknown as string)).toThrow(TypeError);
-      expect(() => sanitizeString(null as unknown as string)).toThrow(TypeError);
-      expect(() => sanitizeString(undefined as unknown as string)).toThrow(TypeError);
-      expect(() => sanitizeString({} as unknown as string)).toThrow(TypeError);
-    });
-
-    it("strips inline event handlers containing control characters", () => {
-      expect(sanitizeString("onerror\x00=alert(1)")).toBe("data-blocked=alert(1)");
-      expect(sanitizeString("ONERROR\x7F=alert(1)")).toBe("data-blocked=alert(1)");
-      expect(sanitizeString("onmouseover \x00 =alert(1)")).toBe("data-blocked=alert(1)");
-    });
-
     it("throws on unsupported attribute value types", () => {
       const invalidJson: any = {
         nodes: [{ id: "n1", attributes: { obj: {} } }],
@@ -225,27 +211,16 @@ describe("model", () => {
       expect(() => createGraphSnapshot(invalidJson)).toThrow(/unsupported value type/);
     });
 
-    it("sanitizes unsafe strings in attributes", () => {
+    it("preserves arbitrary string attributes losslessly without HTML/regex mangling", () => {
       const json: GraphSnapshotJson = {
         nodes: [{
           id: "n1", attributes: {
             safe: "hello world",
+            codeLoop: "for (int one = 0; one < n; one++)",
+            cppGeneric: "std::set<int> x; vector<object> y;",
+            expressionCall: "return expression(a + b);",
+            scriptLiteral: "<script>alert(1)</script>",
             jsUri: "javascript:alert(1)",
-            vbUri: "vbscript:msgbox(1)",
-            dataUri: "data:text/html,<script>alert(1)</script>",
-            scriptTag: "<script>alert(1)</script>",
-            nestedScriptTag: "<scr<script>ipt>alert(1)</script>",
-            inlineEvent: "onclick=alert(1)",
-            cssExpr: "expression(alert(1))",
-            entityBypass: "&#x6A;avascript:alert(1)",
-            entityDecBypass: "&#106;avascript:alert(1)",
-            entityWithoutSemicolon: "&#x6A\navascript:alert(1)",
-            urlEncodedBypass: "j%61vascript:alert(1)",
-            entityUrlEncodedBypass: "j&#x25;61vascript:alert(1)",
-            doubleUrlEncodedBypass: "j%2561vascript:alert(1)",
-            malformedUrlEncodedBypass: "j%61vascript:alert(1)//%FF",
-            whitespaceBypass: "j\ta\nv\ra\ts\nc\rr\ti\np\rt\t:alert(1)",
-            mixedCaseDataUri: "DaTa:TexT/HTmL;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg=="
           }
         }],
         edges: []
@@ -255,49 +230,15 @@ describe("model", () => {
       const attrs = snapshot.nodes.get("n1")!.attributes;
 
       expect(attrs.safe).toBe("hello world");
-      expect(attrs.jsUri).toBe("#blocked-uri");
-      expect(attrs.vbUri).toBe("#blocked-uri");
-      expect(attrs.dataUri).toBe("#blocked-uri");
-      expect(attrs.scriptTag).toBe("alert(1)");
-      expect(attrs.nestedScriptTag).toBe("alert(1)");
-      expect(attrs.inlineEvent).toBe("data-blocked=alert(1)");
-      expect(attrs.cssExpr).toBe("blocked-expr(alert(1))");
-      expect(attrs.entityBypass).toBe("#blocked-uri");
-      expect(attrs.entityDecBypass).toBe("#blocked-uri");
-      expect(attrs.entityWithoutSemicolon).toBe("#blocked-uri");
-      expect(attrs.urlEncodedBypass).toBe("#blocked-uri");
-      expect(attrs.entityUrlEncodedBypass).toBe("#blocked-uri");
-      expect(attrs.doubleUrlEncodedBypass).toBe("#blocked-uri");
-      expect(attrs.malformedUrlEncodedBypass).toBe("#blocked-uri");
-      expect(attrs.whitespaceBypass).toBe("#blocked-uri");
-      expect(attrs.mixedCaseDataUri).toBe("#blocked-uri");
+      expect(attrs.codeLoop).toBe("for (int one = 0; one < n; one++)");
+      expect(attrs.cppGeneric).toBe("std::set<int> x; vector<object> y;");
+      expect(attrs.expressionCall).toBe("return expression(a + b);");
+      expect(attrs.scriptLiteral).toBe("<script>alert(1)</script>");
+      expect(attrs.jsUri).toBe("javascript:alert(1)");
     });
   });
 
   describe("Security properties", () => {
-    describe("Property and Edge Case Tests", () => {
-      it("Security Properties: Benign URIs are preserved while dangerous ones are blocked", () => {
-        const json: GraphSnapshotJson = {
-          nodes: [{
-            id: "n1", attributes: {
-              safeData: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
-              dangerousData: "data:text/html,<script>alert(1)</script>",
-              safeHttp: "https://example.com/image.png",
-              dangerousJs: "javascript:alert(1)"
-            }
-          }],
-          edges: []
-        };
-
-        const snapshot = createGraphSnapshot(json);
-        const attrs = snapshot.nodes.get("n1")!.attributes;
-
-        expect(attrs.safeData).toContain("data:image/png");
-        expect(attrs.dangerousData).toBe("#blocked-uri");
-        expect(attrs.safeHttp).toBe("https://example.com/image.png");
-        expect(attrs.dangerousJs).toBe("#blocked-uri");
-      });
-    });
 
     const baseSnapshot = createGraphSnapshot({
       nodes: [
@@ -699,22 +640,19 @@ describe("model", () => {
   });
 
   describe("assertNonEmptyString validations", () => {
-    it("throws GraphModelError for unsafe strings (e.g., containing script tags)", () => {
+    it("allows arbitrary non-empty strings in tags and attributes (XSS safety is enforced at DOM sinks)", () => {
       const json: GraphSnapshotJson = {
-        nodes: [{ id: "n1", tags: ["<script>alert(1)</script>"] }],
+        nodes: [{
+          id: "n1",
+          tags: ["vector<object>", "<script>alert(1)</script>"],
+          attributes: { key: "<script>alert(1)</script>" }
+        }],
         edges: []
       };
-      expect(() => createGraphSnapshot(json)).toThrow(GraphModelError);
-      expect(() => createGraphSnapshot(json)).toThrow(/contains unsafe content/);
-
-      // But safe strings and sanitized attributes are allowed
-      const json2: GraphSnapshotJson = {
-        nodes: [{ id: "n1", attributes: { key: "<script>alert(1)</script>" } }],
-        edges: []
-      };
-      expect(() => createGraphSnapshot(json2)).not.toThrow();
-      const snap = createGraphSnapshot(json2);
-      expect(snap.nodes.get("n1")?.attributes.key).toBe("alert(1)");
+      expect(() => createGraphSnapshot(json)).not.toThrow();
+      const snap = createGraphSnapshot(json);
+      expect(snap.nodes.get("n1")?.tags).toEqual(["vector<object>", "<script>alert(1)</script>"]);
+      expect(snap.nodes.get("n1")?.attributes.key).toBe("<script>alert(1)</script>");
     });
 
     it("throws GraphModelError for empty or whitespace-only strings", () => {

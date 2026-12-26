@@ -1004,9 +1004,15 @@ export class GraphView {
         this.#searchInputRef.setSelectionRange(this.#searchInputRef.value.length, this.#searchInputRef.value.length);
       }
     } else if (activeCollapseToggleNodeId) {
-      const toggle = root.querySelector<HTMLElement>(`[data-node-id="${activeCollapseToggleNodeId}"] .pgv-node-collapse-toggle`);
-      if (toggle) {
-        toggle.focus();
+      const nodeElements = root.querySelectorAll<HTMLElement>(".pgv-graph-node, .pgv-compound-node");
+      for (let i = 0; i < nodeElements.length; i++) {
+        if (nodeElements[i].dataset.nodeId === activeCollapseToggleNodeId) {
+          const toggle = nodeElements[i].querySelector<HTMLElement>(":scope > .pgv-node-collapse-toggle, :scope > .pgv-compound-node-header > .pgv-node-collapse-toggle, :scope > .pgv-node-header-collapsed > .pgv-node-collapse-toggle");
+          if (toggle) {
+            toggle.focus();
+          }
+          break;
+        }
       }
     }
 
