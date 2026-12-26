@@ -79,7 +79,7 @@ function updateGraph(): void {
         removedEdges: [],
       });
       try {
-        graphView.applyDiff(diff);
+        graphView?.applyDiff(diff);
       } catch (e: unknown) {
         console.error(e instanceof Error ? e.message : String(e));
       }

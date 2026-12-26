@@ -226,9 +226,15 @@ describe('GraphView - Advanced Interaction Tests', () => {
 
   it('verifies minimap event handling', async () => {
     // Mock ResizeObserver
-    let observerCallback: ResizeObserverCallback | null = null;
+    const observerRef: { cb: ResizeObserverCallback | null; instance: ResizeObserver | null } = {
+      cb: null,
+      instance: null,
+    };
     global.ResizeObserver = class ResizeObserver {
-        constructor(cb: ResizeObserverCallback) { observerCallback = cb; }
+        constructor(cb: ResizeObserverCallback) {
+          observerRef.cb = cb;
+          observerRef.instance = this;
+        }
         observe() {}
         unobserve() {}
         disconnect() {}
@@ -263,8 +269,8 @@ describe('GraphView - Advanced Interaction Tests', () => {
     minimap.dispatchEvent(new PointerEvent('pointermove', { clientX: 20, clientY: 20, pointerId: 1 }));
     minimap.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 }));
 
-    if (observerCallback) {
-        observerCallback();
+    if (observerRef.cb && observerRef.instance) {
+        observerRef.cb([], observerRef.instance);
     }
 
     view.destroy();
