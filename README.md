@@ -60,9 +60,13 @@ import {
   createGraphSnapshot,
   GraphView,
   verticalLayout,
+  type GraphSchema,
   type GraphSnapshotJson,
 } from "@pgv/graph-core";
 import "@pgv/graph-core/style.css";
+
+const json = { nodes: [], edges: [] };
+const schema: GraphSchema = { containment: [] };
 
 // 1. Create an immutable graph snapshot from backend JSON data
 const graph = createGraphSnapshot(json as GraphSnapshotJson);
