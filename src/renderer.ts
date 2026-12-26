@@ -295,7 +295,7 @@ export class GraphView {
    * Initializes a new interactive graph visualization within the given DOM container.
    *
    * @param container The root DOM element where the graph view will be mounted.
-   * @param schema Groundwork for future graph presentation details (e.g., semantic containment relationships).
+   * @param schema Graph schema defining structural presentation semantics (e.g., containment edge tags).
    * @param options Optional configuration overrides to customize layout, behavior, and styling.
    */
   constructor(container: HTMLElement, schema: GraphSchema, options: GraphViewOptions = {}) {
@@ -760,6 +760,9 @@ export class GraphView {
     this.#smartDropdownAbortController?.abort();
     this.#smartDropdownAbortController = null;
 
+    this.#searchAbortController?.abort();
+    this.#searchAbortController = null;
+
     this.container.replaceChildren();
   }
 
@@ -1004,9 +1007,15 @@ export class GraphView {
         this.#searchInputRef.setSelectionRange(this.#searchInputRef.value.length, this.#searchInputRef.value.length);
       }
     } else if (activeCollapseToggleNodeId) {
-      const toggle = root.querySelector<HTMLElement>(`[data-node-id="${activeCollapseToggleNodeId}"] .pgv-node-collapse-toggle`);
-      if (toggle) {
-        toggle.focus();
+      const nodeElements = root.querySelectorAll<HTMLElement>(".pgv-graph-node, .pgv-compound-node");
+      for (let i = 0; i < nodeElements.length; i++) {
+        if (nodeElements[i].dataset.nodeId === activeCollapseToggleNodeId) {
+          const toggle = nodeElements[i].querySelector<HTMLElement>(":scope > .pgv-node-collapse-toggle, :scope > .pgv-compound-node-header > .pgv-node-collapse-toggle, :scope > .pgv-node-header-collapsed > .pgv-node-collapse-toggle");
+          if (toggle) {
+            toggle.focus();
+          }
+          break;
+        }
       }
     }
 
@@ -1408,6 +1417,8 @@ export class GraphView {
 
     const actionsContainer = document.createElement("div");
     actionsContainer.className = "pgv-search-actions";
+    actionsContainer.setAttribute("role", "group");
+    actionsContainer.setAttribute("aria-label", "Search actions");
 
     cycleBtn.addEventListener("click", () => {
       if (cycleBtn.getAttribute("aria-disabled") === "true") return;
@@ -1472,6 +1483,8 @@ export class GraphView {
   #renderHistoryPanel(): HTMLElement {
     const controls = document.createElement("div");
     controls.className = `pgv-history-panel ${this.#historyOpen ? "pgv-history-panel-open" : ""}`;
+    controls.setAttribute("role", "group");
+    controls.setAttribute("aria-label", "History navigation controls");
 
     const icons = {
       left: "M15 18l-6-6 6-6",
@@ -1577,6 +1590,8 @@ export class GraphView {
 
     const buttonsContainer = document.createElement("div");
     buttonsContainer.className = "pgv-controls-buttons";
+    buttonsContainer.setAttribute("role", "group");
+    buttonsContainer.setAttribute("aria-label", "Main view controls");
 
 
     if (this.#options.usePanZoom) {
@@ -1595,12 +1610,16 @@ export class GraphView {
 
       const zoomGroup = document.createElement("div");
       zoomGroup.className = "pgv-control-group pgv-zoom-group";
+      zoomGroup.setAttribute("role", "group");
+      zoomGroup.setAttribute("aria-label", "Zoom controls");
       for (const btn of zoomButtons) {
         zoomGroup.appendChild(this.#createControlButton(btn));
       }
 
       const panGroup = document.createElement("div");
       panGroup.className = "pgv-control-group pgv-pan-group";
+      panGroup.setAttribute("role", "group");
+      panGroup.setAttribute("aria-label", "Pan controls");
       for (const btn of panButtons) {
         const button = this.#createControlButton(btn);
         button.classList.add(`pgv-btn-${btn.id}`);
@@ -1616,6 +1635,8 @@ export class GraphView {
 
       const topButtonsContainer = document.createElement("div");
       topButtonsContainer.className = "pgv-misc-top-buttons";
+      topButtonsContainer.setAttribute("role", "group");
+      topButtonsContainer.setAttribute("aria-label", "Miscellaneous controls");
 
       // Row 1: Search, History, Minimap
       const searchToggleBtn = this.#createControlButton({
@@ -1726,6 +1747,8 @@ export class GraphView {
       // Download button split control
       const downloadGroup = document.createElement("div");
       downloadGroup.className = "pgv-control-split-button";
+      downloadGroup.setAttribute("role", "group");
+      downloadGroup.setAttribute("aria-label", "Download controls");
 
       const formatLabels: Record<string, string> = {
         svg: " SVG",
@@ -2097,6 +2120,8 @@ export class GraphView {
 
       const btnGroup = document.createElement("div");
       btnGroup.className = "pgv-smart-step-btns"; // We made this mimic pgv-control-group in CSS
+      btnGroup.setAttribute("role", "group");
+      btnGroup.setAttribute("aria-label", `${type} Step Controls`);
 
       const decBtn = document.createElement("button");
       decBtn.type = "button";
@@ -2546,7 +2571,7 @@ export class GraphView {
     // Determine hidden nodes based on collapsed parents
     const hiddenNodes = getHiddenNodes(this.#collapsedNodes, (nodeId) => layout.hierarchy?.get(nodeId)?.children);
 
-    const containmentSet = this.#schema.containment ? new Set(this.#schema.containment) : null;
+    const containmentSet = this.#schema.containment && this.#schema.containment.length > 0 ? new Set(this.#schema.containment) : null;
 
     // Draw nodes - Ensure parents are rendered before their children
     const renderOrder: string[] = [];
@@ -3311,7 +3336,7 @@ function renderEdges(
     "aria-hidden": "true"
   }, [edgeLayer]) as SVGSVGElement;
 
-  const containmentSet = schema.containment ? new Set(schema.containment) : null;
+  const containmentSet = schema.containment && schema.containment.length > 0 ? new Set(schema.containment) : null;
 
   // Determine hidden nodes based on collapsed parents
   const hiddenNodes = getHiddenNodes(collapsedNodes, (nodeId) => layout.hierarchy?.get(nodeId)?.children);
@@ -3448,7 +3473,7 @@ function renderNodes(
     const hiddenChildIds = getHiddenNodes([nodeId], (id) => layout.hierarchy?.get(id)?.children);
     hiddenNodes = hiddenChildIds.size;
 
-    const containmentSet = schema?.containment ? new Set(schema.containment) : null;
+    const containmentSet = schema?.containment && schema.containment.length > 0 ? new Set(schema.containment) : null;
 
     for (const edge of graph.edges.values()) {
       if (!containmentSet || !isContainmentEdge(edge, containmentSet)) {
@@ -3493,7 +3518,7 @@ function renderNodes(
     element.setAttribute("role", "button");
     element.setAttribute("aria-pressed", options.selection?.nodes.has(node.id) ? "true" : "false");
 
-    const nodeTitle = typeof node.attributes["XCSG.name"] === "string" ? node.attributes["XCSG.name"] : node.id;
+    const nodeTitle = getNodeTitle(node);
     element.setAttribute("aria-label", `Node ${nodeTitle}`);
     element.title = nodeTitle;
 
@@ -3517,14 +3542,14 @@ function renderNodes(
 
        const title = document.createElement("div");
        title.className = "pgv-node-title";
-       title.textContent = typeof node.attributes["XCSG.name"] === "string" ? node.attributes["XCSG.name"] : node.id;
+       title.textContent = getNodeTitle(node);
        title.title = title.textContent;
 
        const toggleBtn = document.createElement("button");
        toggleBtn.type = "button";
        toggleBtn.className = "pgv-node-collapse-toggle";
-       toggleBtn.title = `Collapse node ${node.id}`;
-       toggleBtn.setAttribute("aria-label", `Collapse node ${node.id}`);
+       toggleBtn.title = `Collapse node ${nodeTitle}`;
+       toggleBtn.setAttribute("aria-label", `Collapse node ${nodeTitle}`);
        toggleBtn.setAttribute("aria-expanded", "true");
        toggleBtn.setAttribute("aria-controls", element.id);
        toggleBtn.textContent = "[-]";
@@ -3549,7 +3574,7 @@ function renderNodes(
 
       const title = document.createElement("div");
       title.className = "pgv-node-title";
-      title.textContent = typeof node.attributes["XCSG.name"] === "string" ? node.attributes["XCSG.name"] : node.id;
+      title.textContent = getNodeTitle(node);
       title.title = title.textContent;
 
       if (isCompound) {
@@ -3571,8 +3596,8 @@ function renderNodes(
       const toggleBtn = document.createElement("button");
       toggleBtn.type = "button";
       toggleBtn.className = "pgv-node-collapse-toggle";
-      toggleBtn.title = `Expand node ${node.id}`;
-      toggleBtn.setAttribute("aria-label", `Expand node ${node.id}`);
+      toggleBtn.title = `Expand node ${nodeTitle}`;
+      toggleBtn.setAttribute("aria-label", `Expand node ${nodeTitle}`);
       toggleBtn.setAttribute("aria-expanded", "false");
       toggleBtn.setAttribute("aria-controls", element.id);
       toggleBtn.textContent = "[+]";
@@ -3592,8 +3617,8 @@ function renderNodes(
         const toggleBtn = document.createElement("button");
         toggleBtn.type = "button";
         toggleBtn.className = "pgv-node-collapse-toggle";
-        toggleBtn.title = `Collapse node ${node.id}`;
-        toggleBtn.setAttribute("aria-label", `Collapse node ${node.id}`);
+        toggleBtn.title = `Collapse node ${nodeTitle}`;
+        toggleBtn.setAttribute("aria-label", `Collapse node ${nodeTitle}`);
         toggleBtn.setAttribute("aria-expanded", "true");
         toggleBtn.setAttribute("aria-controls", element.id);
         toggleBtn.textContent = "[-]";
@@ -3630,7 +3655,7 @@ function defaultNodeContent(node: GraphNode): HTMLElement {
 
   content.className = "pgv-node-content";
   title.className = "pgv-node-title";
-  title.textContent = typeof node.attributes["XCSG.name"] === "string" ? node.attributes["XCSG.name"] : node.id;
+  title.textContent = getNodeTitle(node);
   title.title = title.textContent;
   id.className = "pgv-node-id";
   id.textContent = node.id;
@@ -3694,4 +3719,14 @@ function attributeToText(value: AttributeValue): string {
     if ("bytes" in value) return `[bytes: ${value.bytes}]`;
   }
   return String(value);
+}
+
+
+/**
+ * Returns the human-readable display title for a node.
+ * Falls back to the node's internal ID if no XCSG.name is provided.
+ * @internal
+ */
+export function getNodeTitle(node: GraphNode): string {
+  return typeof node.attributes["XCSG.name"] === "string" ? node.attributes["XCSG.name"] : node.id;
 }

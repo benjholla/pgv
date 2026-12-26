@@ -18,7 +18,7 @@ This module provides the foundational mathematical representation of the graph, 
 
 * **Streaming Graph Diffs:** Exposes an `applyGraphDiff` engine to process incremental delta updates (handling removals before additions). This allows the frontend to ingest large sub-graphs without recalculating the entire logical state.
 * **Strict DAG Validation:** Utilizes a Depth-First Search (DFS) pass (`validateStructuralInvariants`) to verify that all containment tags form a perfect Directed Acyclic Graph (DAG). If a containment cycle is detected, it throws a strict model error to prevent infinite recursion downstream.
-* **Robust XSS Defense & Immutability:** All properties, nodes, edges, and snapshots are deeply secured via `Object.freeze()`. The `sanitizeString` implementation actively defeats complex double-encoding payload attacks, ensuring that arbitrary string attributes injected from backend analysis remain safe for DOM rendering.
+* **Lossless Immutability & Safe-Sink XSS Defense:** All properties, nodes, edges, and snapshots are deeply frozen via `Object.freeze()`, attribute maps use null prototypes (`Object.create(null)`) to prevent prototype pollution, and string lengths and numeric wrappers are strictly validated against DoS and non-finite values. Rather than mutating strings with lossy regexes in the data model (which corrupts program-analysis syntax like `vector<object>`, `one = 0`, `expression(...)`, and base64 `bytes`), XSS prevention is enforced at the rendering and embedding boundaries: `renderer.ts` writes all untrusted graph data exclusively through non-HTML DOM sinks (`textContent`, `dataset`, normalized `tagToClassName` CSS classes, and SVG `<text>.textContent`), and `serializeJsonForHtml` safely escapes `<`, `>`, `&`, and line separators for inline HTML `<script>` embedding.
 * **Byte Array Escape Hatch:** Disjoint union types for attributes explicitly support raw byte arrays and strict numerical types, bypassing JavaScript floating-point ambiguity to maintain pristine source correspondence with the backend.
 
 #### 3. Geometric Layout Engine (`layout.ts`)
@@ -43,11 +43,7 @@ The visual workhorse that mounts the mathematical layout into the browser DOM.
 Provides a highly polished, responsive stylesheet with built-in dark-mode support and hardware-accelerated transitions.
 
 * **Visual Compromises:** Avoids edge-routing illusions by anchoring color mappings via an inset `box-shadow` strictly in the header of compound nodes, preserving the clarity of execution paths.
-
-
 * **Absolute Coordinate Preservation:** Nodes utilize absolute positioning (`top: 0; left: 0`) dictated entirely by the TypeScript layout math. Standard borders are simulated via `box-shadow` to prevent the browser's box-model from interfering with the bottom-up bounding box coordinate system.
-
-
 * **Hit Detection:** Generates a thick, invisible SVG hit area directly over the active edge paths to ensure user clicks trigger selection states effortlessly without requiring pixel-perfect mouse precision.
 
 ---
@@ -56,7 +52,7 @@ Provides a highly polished, responsive stylesheet with built-in dark-mode suppor
 
 * **Sugiyama Framework & Kahn's Algorithm:** The vertical layout engine heavily utilizes the standard layered graph drawing approach (Sugiyama framework). Your choice to use Kahn's algorithm for rank assignment, combined with iterative DFS cycle breaking, aligns perfectly with classical directed graph literature for optimizing vertical flow.
 * **A* Pathfinding for Orthogonal Edge Routing:** Most standard open-source layout engines use simple splines or bezier curves, resulting in messy "hairball" intersections. Implementing a custom A* pathfinding algorithm over a generated obstacle grid directly mirrors the premium orthogonal routing techniques seen in high-end commercial libraries like yWorks.
-* **FLIP Animations to Maintain Deterministic Graph Rendering:** To guarantee absolute topological determinism, the layout engine operates as a mathematically pure, stateless function. Visual continuity during incremental updates is delegated entirely to the DOM rendering layer using hardware-accelerated FLIP (First, Last, Invert, Play) animations. This ensures that the layout output is strictly reproducible regardless of the order in which graph diffs are applied—meaning reloading a saved snapshot of the graph will always produce the exact same rendering. Ultimately, this modular architecture allows PGV to seamlessly process and animate complex topological structures, such as static call graphs and execution paths, without locking the host application into a specific transport layer.
+* **FLIP Animations to Maintain Deterministic Graph Rendering:** To guarantee absolute topological determinism, the layout engine operates as a mathematically pure, stateless function. Visual continuity during incremental updates is delegated entirely to the DOM rendering layer using hardware-accelerated FLIP (First, Last, Invert, Play) animations. This ensures that the layout output is strictly reproducible regardless of the order in which graph diffs are applied—meaning reloading a saved snapshot of the graph will always produce the exact same rendering.
 ---
 
 ### Roadmap & Future Integrations

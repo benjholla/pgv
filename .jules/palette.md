@@ -15,3 +15,15 @@
 ## 2024-10-24 - Accessibility improvements for compound node toggles
 **Learning:** Adding `aria-controls` explicitly linked to a generated node ID allows screen readers to natively understand the relationship between a custom programmatic expand/collapse toggle and its associated bounding container. The absence of this creates ambiguity about what the toggle actually expands or collapses in a complex graph visualization DOM structure.
 **Action:** When implementing custom expand/collapse buttons in a generated DOM, ensure the associated container is assigned a unique, safely-encoded ID and set `aria-controls` on the button to reference it.
+
+## 2026-08-19 - [Use human-readable names for expand/collapse toggle ARIA labels]
+**Learning:** In `@pgv/graph-core`, when dynamically creating expand/collapse toggle buttons for compound nodes, using the internal `node.id` (often a UUID or hash) for `title` and `aria-label` attributes creates an unhelpful experience for screen reader users and those reading tooltips.
+**Action:** Always use the human-readable `nodeTitle` (derived from `XCSG.name` or falling back to `id`) for accessibility labels to ensure meaningful context is provided.
+
+## 2026-08-20 - [Structural Grouping for Interactive Controls]
+**Learning:** Multiple related interactive controls (like pan, zoom, miscellaneous, download, and history controls) visually grouped together must also be structurally grouped for screen readers using `role="group"` and an appropriate `aria-label` on their container element. Without this, non-visual users lose the spatial context of what the controls belong to.
+**Action:** When creating containers for grouped control buttons, always include `role="group"` and an `aria-label` describing the group's purpose.
+
+## 2026-08-21 - [Preserve structural inset borders when adding focus rings]
+**Learning:** When fixing focus styles, ensure all component variants (like collapsed states) receive appropriate focus rings that preserve their specific structural inset borders. In `@pgv/graph-core`, elements like compound nodes use `box-shadow` for both their base drop shadows and structural inset borders. If a `:focus-visible` rule blindly sets a new `box-shadow` for the focus ring without restating these base and structural shadows, the element visually loses its borders and depth.
+**Action:** When adding `:focus-visible` styles that rely on `box-shadow` (e.g., `var(--pgv-focus-shadow)`), always explicitly restate the element's base drop shadows (like `var(--pgv-node-shadow)`) and any variant-specific inset borders (like the left accent border in collapsed states) so they are preserved upon receiving focus.
