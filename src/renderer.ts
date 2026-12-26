@@ -760,6 +760,9 @@ export class GraphView {
     this.#smartDropdownAbortController?.abort();
     this.#smartDropdownAbortController = null;
 
+    this.#searchAbortController?.abort();
+    this.#searchAbortController = null;
+
     this.container.replaceChildren();
   }
 
@@ -1004,9 +1007,15 @@ export class GraphView {
         this.#searchInputRef.setSelectionRange(this.#searchInputRef.value.length, this.#searchInputRef.value.length);
       }
     } else if (activeCollapseToggleNodeId) {
-      const toggle = root.querySelector<HTMLElement>(`[data-node-id="${activeCollapseToggleNodeId}"] .pgv-node-collapse-toggle`);
-      if (toggle) {
-        toggle.focus();
+      const nodeElements = root.querySelectorAll<HTMLElement>(".pgv-graph-node, .pgv-compound-node");
+      for (let i = 0; i < nodeElements.length; i++) {
+        if (nodeElements[i].dataset.nodeId === activeCollapseToggleNodeId) {
+          const toggle = nodeElements[i].querySelector<HTMLElement>(":scope > .pgv-node-collapse-toggle, :scope > .pgv-compound-node-header > .pgv-node-collapse-toggle, :scope > .pgv-node-header-collapsed > .pgv-node-collapse-toggle");
+          if (toggle) {
+            toggle.focus();
+          }
+          break;
+        }
       }
     }
 
@@ -2562,7 +2571,7 @@ export class GraphView {
     // Determine hidden nodes based on collapsed parents
     const hiddenNodes = getHiddenNodes(this.#collapsedNodes, (nodeId) => layout.hierarchy?.get(nodeId)?.children);
 
-    const containmentSet = this.#schema.containment ? new Set(this.#schema.containment) : null;
+    const containmentSet = this.#schema.containment && this.#schema.containment.length > 0 ? new Set(this.#schema.containment) : null;
 
     // Draw nodes - Ensure parents are rendered before their children
     const renderOrder: string[] = [];
@@ -3327,7 +3336,7 @@ function renderEdges(
     "aria-hidden": "true"
   }, [edgeLayer]) as SVGSVGElement;
 
-  const containmentSet = schema.containment ? new Set(schema.containment) : null;
+  const containmentSet = schema.containment && schema.containment.length > 0 ? new Set(schema.containment) : null;
 
   // Determine hidden nodes based on collapsed parents
   const hiddenNodes = getHiddenNodes(collapsedNodes, (nodeId) => layout.hierarchy?.get(nodeId)?.children);
@@ -3464,7 +3473,7 @@ function renderNodes(
     const hiddenChildIds = getHiddenNodes([nodeId], (id) => layout.hierarchy?.get(id)?.children);
     hiddenNodes = hiddenChildIds.size;
 
-    const containmentSet = schema?.containment ? new Set(schema.containment) : null;
+    const containmentSet = schema?.containment && schema.containment.length > 0 ? new Set(schema.containment) : null;
 
     for (const edge of graph.edges.values()) {
       if (!containmentSet || !isContainmentEdge(edge, containmentSet)) {
@@ -3716,6 +3725,7 @@ function attributeToText(value: AttributeValue): string {
 /**
  * Returns the human-readable display title for a node.
  * Falls back to the node's internal ID if no XCSG.name is provided.
+ * @internal
  */
 export function getNodeTitle(node: GraphNode): string {
   return typeof node.attributes["XCSG.name"] === "string" ? node.attributes["XCSG.name"] : node.id;
