@@ -204,11 +204,11 @@ describe("model", () => {
     });
 
     it("throws on unsupported attribute value types", () => {
-      const invalidJson: any = {
+      const invalidJson: unknown = {
         nodes: [{ id: "n1", attributes: { obj: {} } }],
         edges: []
       };
-      expect(() => createGraphSnapshot(invalidJson)).toThrow(/unsupported value type/);
+      expect(() => createGraphSnapshot(invalidJson as GraphSnapshotJson)).toThrow(/unsupported value type/);
     });
 
     it("preserves arbitrary string attributes losslessly without HTML/regex mangling", () => {

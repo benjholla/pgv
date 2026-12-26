@@ -27,3 +27,4 @@ When a parameter (like `schema` in `GraphView` constructor) appears unused but s
 - Refined `examples/README.md` to provide more precise and actionable descriptions of each example, emphasizing how they differ and what capabilities they showcase.
 - Formatted `ARCHITECTURE.md` to remove duplicated text and enhance readability, ensuring that the architecture overview is concise and obvious.
 - Refined TSDoc comments for `GraphView` constructor `schema` parameter in `src/renderer.ts`.
+- In `@pgv/graph-core` e2e tests, avoid `any` types when interacting with Playwright or the browser environment. Import and use the `Page` type from `@playwright/test` for page arguments, and use strict unknown casting for global `window` injections (e.g., `(window as unknown as { myFunction: () => void })`) instead of `(window as any)`.
