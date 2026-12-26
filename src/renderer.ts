@@ -1417,6 +1417,8 @@ export class GraphView {
 
     const actionsContainer = document.createElement("div");
     actionsContainer.className = "pgv-search-actions";
+    actionsContainer.setAttribute("role", "group");
+    actionsContainer.setAttribute("aria-label", "Search actions");
 
     cycleBtn.addEventListener("click", () => {
       if (cycleBtn.getAttribute("aria-disabled") === "true") return;
@@ -1588,6 +1590,8 @@ export class GraphView {
 
     const buttonsContainer = document.createElement("div");
     buttonsContainer.className = "pgv-controls-buttons";
+    buttonsContainer.setAttribute("role", "group");
+    buttonsContainer.setAttribute("aria-label", "Main view controls");
 
 
     if (this.#options.usePanZoom) {
@@ -2116,6 +2120,8 @@ export class GraphView {
 
       const btnGroup = document.createElement("div");
       btnGroup.className = "pgv-smart-step-btns"; // We made this mimic pgv-control-group in CSS
+      btnGroup.setAttribute("role", "group");
+      btnGroup.setAttribute("aria-label", `${type} Step Controls`);
 
       const decBtn = document.createElement("button");
       decBtn.type = "button";
