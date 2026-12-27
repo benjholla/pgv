@@ -9,5 +9,5 @@
   "markdownItOptions": {
     "html": true
   },
-  "highlightLanguages": ["bash", "typescript", "text", "mermaid", "ts", "js"]
+  "highlightLanguages": ["bash", "css", "json", "typescript", "text", "mermaid", "ts", "js"]
 }
