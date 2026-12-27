@@ -119,6 +119,7 @@ export class GraphView {
   #smartDropdownAbortController: AbortController | null = null;
 
   #preHistoryGraph: GraphSnapshot | null = null;
+  #latestGraph: GraphSnapshot | null = null;
   #history: Array<{ diff: GraphDiff }> = [];
   #historyIndex: number = -1;
 
@@ -131,6 +132,12 @@ export class GraphView {
   #updateSearchUI: (() => void) | null = null;
 
   #smartState: SmartViewState = createInitialSmartViewState();
+  #updateSmartOriginHighlight: (() => void) | null = null;
+
+  #flipTimeoutId: ReturnType<typeof setTimeout> | null = null;
+  #flipRafId: number | null = null;
+  #resetRafId: number | null = null;
+  #focusRafId: number | null = null;
 
   #isDragging: boolean = false;
 
@@ -173,6 +180,42 @@ export class GraphView {
     );
   }
 
+  #syncSmartGraphType(): void {
+    const graphTypes = this.#options.smartView?.graphTypes;
+    if (graphTypes && graphTypes.length > 0) {
+      if (!this.#smartState.graphType || !graphTypes.includes(this.#smartState.graphType)) {
+        this.#smartState.graphType = graphTypes[0];
+      }
+    }
+  }
+
+  #clearSearchResults(): void {
+    this.#searchState.results = [];
+    this.#searchState.cycleIndex = -1;
+  }
+
+  #scheduleReset(): void {
+    if (this.#resetRafId !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this.#resetRafId);
+    }
+    this.#resetRafId = requestAnimationFrame(() => {
+      this.#resetRafId = null;
+      if (!this.#graph) return;
+      this.#reset();
+    });
+  }
+
+  #scheduleFocus(fn: () => void): void {
+    if (this.#focusRafId !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this.#focusRafId);
+    }
+    this.#focusRafId = requestAnimationFrame(() => {
+      this.#focusRafId = null;
+      if (!this.#graph) return;
+      fn();
+    });
+  }
+
   /**
    * Completely replaces the current graph snapshot and resets view history.
    *
@@ -181,13 +224,13 @@ export class GraphView {
    */
   setGraph(graph: GraphSnapshot, options: GraphViewOptions = {}): void {
     this.#preHistoryGraph = graph;
+    this.#latestGraph = graph;
     this.#history = [];
     this.#historyIndex = -1;
     this.#graph = graph;
+    this.#clearSearchResults();
     this.#options = { ...this.#options, ...options };
-    if (this.#options.smartView && this.#options.smartView.graphTypes.length > 0 && !this.#smartState.graphType) {
-      this.#smartState.graphType = this.#options.smartView.graphTypes[0];
-    }
+    this.#syncSmartGraphType();
     if (options.theme !== undefined) {
       this.#themePreference = options.theme;
       this.#currentTheme = this.#themePreference === "auto" ? this.#resolveSystemTheme() : this.#themePreference;
@@ -205,9 +248,7 @@ export class GraphView {
     this.#render();
 
     if (isInitialRender && this.#options.usePanZoom) {
-      requestAnimationFrame(() => {
-        this.#reset();
-      });
+      this.#scheduleReset();
     }
   }
 
@@ -227,10 +268,14 @@ export class GraphView {
     const onlySelectionUpdated =
       keys.length > 0 &&
       keys.every((k) => k === "selection") &&
-      this.container.querySelector(".pgv-graph-stage") !== null;
+      this.container.querySelector(".pgv-graph-stage:not(.old-stage):not(.exiting)") !== null;
     if (onlySelectionUpdated) {
       this.#applySelectionToDom();
       return;
+    }
+
+    if (options.smartView !== undefined) {
+      this.#syncSmartGraphType();
     }
 
     if (options.theme !== undefined) {
@@ -241,6 +286,10 @@ export class GraphView {
 
     if (options.collapsedNodes !== undefined) {
       this.#collapsedNodes = new Set(options.collapsedNodes);
+    }
+
+    if (options.controlsCollapsed !== undefined) {
+      this.#controlsCollapsed = options.controlsCollapsed;
     }
 
     if (options.layout !== undefined && options.layout !== oldLayout) {
@@ -410,12 +459,27 @@ export class GraphView {
    * @param diff The incremental changes to apply.
    */
   applyDiff(diff: GraphDiff): void {
-    if (!this.#graph || !this.#preHistoryGraph) {
+    if (!this.#graph || !this.#preHistoryGraph || !this.#latestGraph) {
       throw new Error("Cannot apply diff to an empty graph view.");
     }
     const maxHistory = this.#options.maxHistory ?? 0;
 
-    if (this.#historyIndex < this.#history.length - 1) {
+    if (maxHistory <= 0) {
+      const nextGraph = applyGraphDiff(this.#graph, diff);
+      this.#graph = nextGraph;
+      this.#preHistoryGraph = nextGraph;
+      this.#latestGraph = nextGraph;
+      this.#history = [];
+      this.#historyIndex = -1;
+      this.#clearSearchResults();
+      this.#layout = this.#computeLayout(this.#graph);
+      this.#options.onGraphChange?.(this.#graph);
+      this.#render(true);
+      return;
+    }
+
+    const wasAtLatest = this.#historyIndex === this.#history.length - 1;
+    if (!wasAtLatest) {
       // "If the graph view is viewing a previous result and applying another graph diff would expire the current view then do not apply the graph diff"
       const expireCount = this.#history.length + 1 - maxHistory;
       if (expireCount > 0 && this.#historyIndex < expireCount - 1) {
@@ -423,9 +487,12 @@ export class GraphView {
       }
     }
 
+    // Validate and compute the next latest snapshot atomically before mutating history state.
+    const nextLatestGraph = applyGraphDiff(this.#latestGraph, diff);
+
     this.#history.push({ diff });
 
-    if (maxHistory > 0 && this.#history.length > maxHistory) {
+    while (this.#history.length > maxHistory) {
       // Compress oldest history into preHistoryGraph
       const oldest = this.#history.shift()!;
       this.#preHistoryGraph = applyGraphDiff(this.#preHistoryGraph, oldest.diff);
@@ -434,9 +501,12 @@ export class GraphView {
       }
     }
 
-    if (this.#historyIndex === this.#history.length - 2) {
+    this.#latestGraph = nextLatestGraph;
+
+    if (wasAtLatest) {
       this.#historyIndex = this.#history.length - 1;
-      this.#graph = applyGraphDiff(this.#graph, diff);
+      this.#graph = nextLatestGraph;
+      this.#clearSearchResults();
       this.#layout = this.#computeLayout(this.#graph);
       this.#options.onGraphChange?.(this.#graph);
       this.#render(true);
@@ -497,11 +567,29 @@ export class GraphView {
    * @throws Error if no graph or rendered stage is currently mounted.
    */
   async exportImage(format: "svg" | "png" | "jpeg" = "svg"): Promise<string> {
-    const stage = this.container.querySelector<HTMLElement>(".pgv-graph-stage");
+    const stage = this.container.querySelector<HTMLElement>(".pgv-graph-stage:not(.old-stage):not(.exiting)");
     if (!stage || !this.#layout || !this.#graph) {
       throw new Error("Cannot export image from an empty graph view.");
     }
     return exportGraphImage(this.container, stage, this.#layout, format);
+  }
+
+  #cancelPendingAnimations(): void {
+    if (this.#flipTimeoutId !== null) {
+      clearTimeout(this.#flipTimeoutId);
+      this.#flipTimeoutId = null;
+    }
+    if (this.#flipRafId !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this.#flipRafId);
+      this.#flipRafId = null;
+    }
+  }
+
+  #teardownMinimap(): void {
+    this.#minimapResizeObserver?.disconnect();
+    this.#minimapResizeObserver = null;
+    this.#minimapAbortController?.abort();
+    this.#minimapAbortController = null;
   }
 
   /**
@@ -510,9 +598,24 @@ export class GraphView {
    */
   destroy(): void {
     this.#graph = null;
+    this.#preHistoryGraph = null;
+    this.#latestGraph = null;
+    this.#history = [];
+    this.#historyIndex = -1;
     this.#layout = null;
     this.#firstRender = true;
     this.#lastNotifiedViewport = null;
+
+    this.#cancelPendingAnimations();
+    if (this.#resetRafId !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this.#resetRafId);
+      this.#resetRafId = null;
+    }
+    if (this.#focusRafId !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this.#focusRafId);
+      this.#focusRafId = null;
+    }
+
     this.#eventsAbortController?.abort();
     this.#eventsAbortController = null;
     this.#panZoomAbortController?.abort();
@@ -520,10 +623,7 @@ export class GraphView {
     this.#viewportResizeObserver?.disconnect();
     this.#viewportResizeObserver = null;
     this.#teardownThemeListener();
-    this.#minimapResizeObserver?.disconnect();
-    this.#minimapResizeObserver = null;
-    this.#minimapAbortController?.abort();
-    this.#minimapAbortController = null;
+    this.#teardownMinimap();
     this.#downloadAbortController?.abort();
     this.#downloadAbortController = null;
     this.#smartDropdownAbortController?.abort();
@@ -535,6 +635,7 @@ export class GraphView {
     this.#searchInputRef = null;
     this.#searchKeyInputRef = null;
     this.#updateSearchUI = null;
+    this.#updateSmartOriginHighlight = null;
 
     this.container.replaceChildren();
   }
@@ -575,6 +676,7 @@ export class GraphView {
     }
 
     this.#updateClearSelectionButton();
+    this.#updateSmartOriginHighlight?.();
 
     if (this.#minimapOpen && this.#graph && this.#layout) {
       const canvas = this.container.querySelector<HTMLCanvasElement>(".pgv-minimap-canvas");
@@ -734,6 +836,7 @@ export class GraphView {
     }
 
     this.#graph = current;
+    this.#clearSearchResults();
     this.#layout = this.#computeLayout(this.#graph);
     this.#options.onGraphChange?.(this.#graph);
     this.#render(true);
@@ -824,16 +927,22 @@ export class GraphView {
       return;
     }
 
+    // Cancel any in-flight FLIP animation cleanup before taking new stage measurements.
+    this.#cancelPendingAnimations();
+
     const graph = this.#graph;
     const layout = this.#layout;
     const root = document.createElement("div");
 
     // FLIP Step 0 & 1
     const oldPanZoomLayer = animate ? this.container.querySelector<HTMLElement>(".pgv-pan-zoom-layer") : null;
-    const oldStage = oldPanZoomLayer ? oldPanZoomLayer.querySelector<HTMLElement>(".pgv-graph-stage:not(.exiting)") : null;
+    const oldStage = oldPanZoomLayer
+      ? oldPanZoomLayer.querySelector<HTMLElement>(".pgv-graph-stage:not(.old-stage):not(.exiting)")
+      : null;
     const oldNodeRects = new Map<string, DOMRect>();
 
     if (animate && oldStage && oldPanZoomLayer) {
+      oldStage.classList.remove("pgv-animating", "new-stage");
       const nodes = oldStage.querySelectorAll<HTMLElement>(".pgv-graph-node, .pgv-compound-node");
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
@@ -852,7 +961,7 @@ export class GraphView {
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
         const nodeId = node.dataset.nodeId;
-        if (nodeId && !graph.nodes.has(nodeId)) {
+        if (nodeId && (!graph.nodes.has(nodeId) || !layout.positions.has(nodeId))) {
           node.classList.add("exiting");
         }
       }
@@ -899,7 +1008,11 @@ export class GraphView {
     }
     stage.appendChild(renderEdges(graph, layout, this.#options, effectiveSchema, this.#collapsedNodes));
 
-    if (this.#options.usePanZoom || this.#options.useThemeToggle || (this.#options.maxHistory && this.#options.maxHistory > 0)) {
+    const hasInteractiveChrome = Boolean(
+      this.#options.usePanZoom || this.#options.useThemeToggle || (this.#options.maxHistory && this.#options.maxHistory > 0)
+    );
+
+    if (hasInteractiveChrome) {
       const viewport = document.createElement("div");
       viewport.className = PGV_VIEWPORT_CLASS;
 
@@ -917,6 +1030,12 @@ export class GraphView {
       if (this.#searchState.open) {
         topContainer.appendChild(this.#renderSearchControls());
         root.appendChild(topContainer);
+      } else {
+        this.#searchAbortController?.abort();
+        this.#searchAbortController = null;
+        this.#searchInputRef = null;
+        this.#searchKeyInputRef = null;
+        this.#updateSearchUI = null;
       }
 
       const bottomContainer = document.createElement("div");
@@ -927,10 +1046,22 @@ export class GraphView {
         smartPanel.className = "pgv-smart-view-panel";
         smartPanel.appendChild(this.#renderSmartViewControls());
         bottomContainer.appendChild(smartPanel);
+      } else {
+        this.#smartDropdownAbortController?.abort();
+        this.#smartDropdownAbortController = null;
+        this.#updateSmartOriginHighlight = null;
       }
 
       if (this.#options.controls?.visible !== false) {
         bottomContainer.appendChild(this.#renderControls());
+      } else {
+        this.#downloadAbortController?.abort();
+        this.#downloadAbortController = null;
+        this.#clearSelectionBtn = null;
+      }
+
+      if (!this.#minimapOpen || !this.#options.usePanZoom || this.#controlsCollapsed || this.#options.controls?.visible === false) {
+        this.#teardownMinimap();
       }
 
       if (bottomContainer.children.length > 0) {
@@ -952,8 +1083,25 @@ export class GraphView {
           onPan: (dx, dy) => this.#pan(dx, dy),
           onZoom: (delta, cx, cy) => this.#zoom(delta, cx, cy),
         });
+      } else {
+        this.#panZoomAbortController?.abort();
+        this.#panZoomAbortController = null;
       }
     } else {
+      this.#panZoomAbortController?.abort();
+      this.#panZoomAbortController = null;
+      this.#searchAbortController?.abort();
+      this.#searchAbortController = null;
+      this.#searchInputRef = null;
+      this.#searchKeyInputRef = null;
+      this.#updateSearchUI = null;
+      this.#smartDropdownAbortController?.abort();
+      this.#smartDropdownAbortController = null;
+      this.#updateSmartOriginHighlight = null;
+      this.#downloadAbortController?.abort();
+      this.#downloadAbortController = null;
+      this.#clearSelectionBtn = null;
+      this.#teardownMinimap();
       root.appendChild(stage);
     }
 
@@ -979,7 +1127,7 @@ export class GraphView {
       const enterNodes: HTMLElement[] = [];
       const flipNodesMap = new Map<HTMLElement, { dx: number; dy: number }>();
 
-      const scale = this.#viewportState.scale;
+      const scale = this.#viewportState.scale || 1;
 
       for (let i = 0; i < newNodes.length; i++) {
         const node = newNodes[i];
@@ -1032,13 +1180,15 @@ export class GraphView {
         element.style.transform = layoutTransform;
       }
 
-      requestAnimationFrame(() => {
+      this.#flipRafId = requestAnimationFrame(() => {
+        this.#flipRafId = null;
         for (let i = 0; i < enterNodes.length; i++) {
           enterNodes[i].classList.remove("entering");
         }
       });
 
-      setTimeout(() => {
+      this.#flipTimeoutId = setTimeout(() => {
+        this.#flipTimeoutId = null;
         oldStage.remove();
         stage.classList.remove("pgv-animating", "new-stage");
         for (const element of flipNodesMap.keys()) {
@@ -1117,7 +1267,7 @@ export class GraphView {
       onCloseSearch: () => {
         this.#searchState.open = false;
         this.#render();
-        requestAnimationFrame(() => {
+        this.#scheduleFocus(() => {
           const toggleBtn = this.container.querySelector(".pgv-search-toggle-btn") as HTMLButtonElement | null;
           toggleBtn?.focus();
         });
@@ -1169,7 +1319,7 @@ export class GraphView {
         this.#searchState.open = !this.#searchState.open;
         this.#render();
         if (this.#searchState.open) {
-          requestAnimationFrame(() => {
+          this.#scheduleFocus(() => {
             if (ATTRIBUTE_SEARCH_MODES.has(this.#searchState.mode)) {
               this.#searchKeyInputRef?.focus();
             } else {
@@ -1219,6 +1369,10 @@ export class GraphView {
       container: this.container,
       options: this.#options,
       state: this.#smartState,
+      getSelection: () => this.#options.selection,
+      setUpdateOriginHighlight: (updater) => {
+        this.#updateSmartOriginHighlight = updater;
+      },
       setSmartDropdownAbortController: (controller) => {
         this.#smartDropdownAbortController?.abort();
         this.#smartDropdownAbortController = controller;
@@ -1307,9 +1461,8 @@ export class GraphView {
   }
 
   #mountMinimap(minimap: HTMLElement, canvas: HTMLCanvasElement): void {
-    if (!this.#graph || !minimap.isConnected) return;
-    this.#minimapResizeObserver?.disconnect();
-    this.#minimapAbortController?.abort();
+    if (!this.#graph || !this.#minimapOpen || !minimap.isConnected) return;
+    this.#teardownMinimap();
     this.#minimapAbortController = new AbortController();
 
     this.#minimapResizeObserver = setupMinimap({
@@ -1330,7 +1483,7 @@ export class GraphView {
   }
 
   async #downloadGraph(): Promise<void> {
-    const stage = this.container.querySelector<HTMLElement>(".pgv-graph-stage");
+    const stage = this.container.querySelector<HTMLElement>(".pgv-graph-stage:not(.old-stage):not(.exiting)");
     if (!stage || !this.#layout || !this.#graph) return;
     await runDownloadAction({
       container: this.container,
@@ -1362,7 +1515,7 @@ export class GraphView {
       this.#isFullscreen = this.#getFullscreenElement() === element;
       this.#render();
       if (this.#options.usePanZoom) {
-        requestAnimationFrame(() => this.#reset());
+        this.#scheduleReset();
       }
     }, { signal });
 

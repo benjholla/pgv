@@ -38,7 +38,9 @@ export interface SmartViewControlsContext {
   container: HTMLElement;
   options: GraphViewOptions;
   state: SmartViewState;
-  setSmartDropdownAbortController: (controller: AbortController) => void;
+  getSelection: () => GraphViewOptions["selection"];
+  setUpdateOriginHighlight: (updater: (() => void) | null) => void;
+  setSmartDropdownAbortController: (controller: AbortController | null) => void;
   onTriggerTraversal: () => void;
   onRender: () => void;
 }
@@ -51,6 +53,8 @@ export function renderSmartViewControls(ctx: SmartViewControlsContext): HTMLElem
   const controls = document.createElement("div");
   controls.className = "pgv-smart-view-group";
   if (!state.controlsExpanded) {
+    ctx.setSmartDropdownAbortController(null);
+    ctx.setUpdateOriginHighlight(null);
     const expandBtnGroup = document.createElement("div");
     expandBtnGroup.className = "pgv-control-group";
 
@@ -166,8 +170,9 @@ export function renderSmartViewControls(ctx: SmartViewControlsContext): HTMLElem
   const originBtn = createControlButton({
     icon: "M12 2v20m-10-10h20m-3 0a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z",
     action: () => {
-      state.originNodes = Array.from(options.selection?.nodes || []);
-      state.originEdges = Array.from(options.selection?.edges || []);
+      const currentSelection = ctx.getSelection();
+      state.originNodes = Array.from(currentSelection?.nodes || []);
+      state.originEdges = Array.from(currentSelection?.edges || []);
       ctx.onTriggerTraversal();
       ctx.onRender();
     },
@@ -176,29 +181,36 @@ export function renderSmartViewControls(ctx: SmartViewControlsContext): HTMLElem
 
   // Determine active state of origin button
   // PERF(Bolt): Replaced intermediate Array.from() allocations and O(N*M) array.includes() checks with O(1) Set.has() checks.
-  let isNodesEqual = false;
-  if (options.selection && options.selection.nodes.size === state.originNodes.length) {
-    isNodesEqual = true;
-    for (const id of state.originNodes) {
-      if (!options.selection.nodes.has(id)) {
-        isNodesEqual = false;
-        break;
+  const updateOriginHighlight = () => {
+    const selection = ctx.getSelection();
+    let isNodesEqual = false;
+    if (selection && selection.nodes.size === state.originNodes.length) {
+      isNodesEqual = true;
+      for (const id of state.originNodes) {
+        if (!selection.nodes.has(id)) {
+          isNodesEqual = false;
+          break;
+        }
       }
     }
-  }
-  let isEdgesEqual = false;
-  if (options.selection && options.selection.edges.size === state.originEdges.length) {
-    isEdgesEqual = true;
-    for (const id of state.originEdges) {
-      if (!options.selection.edges.has(id)) {
-        isEdgesEqual = false;
-        break;
+    let isEdgesEqual = false;
+    if (selection && selection.edges.size === state.originEdges.length) {
+      isEdgesEqual = true;
+      for (const id of state.originEdges) {
+        if (!selection.edges.has(id)) {
+          isEdgesEqual = false;
+          break;
+        }
       }
     }
-  }
-  if (options.selection && (options.selection.nodes.size > 0 || options.selection.edges.size > 0) && isNodesEqual && isEdgesEqual) {
-    originBtn.style.color = "var(--pgv-selected-color)";
-  }
+    if (selection && (selection.nodes.size > 0 || selection.edges.size > 0) && isNodesEqual && isEdgesEqual) {
+      originBtn.style.color = "var(--pgv-selected-color)";
+    } else {
+      originBtn.style.color = "";
+    }
+  };
+  updateOriginHighlight();
+  ctx.setUpdateOriginHighlight(updateOriginHighlight);
 
   const collapseIcon = state.controlsExpanded ? "M5 12h14" : "M4 4h16v16H4z";
 

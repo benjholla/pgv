@@ -220,15 +220,19 @@ describe("Programmatic Host APIs & Restricted-Host Compatibility", () => {
       toggleBtn!.click();
       expect(collapseEvents.length).toBe(1);
       expect(collapseEvents[0].has("pkg")).toBe(true);
-      expect(container.querySelector('.pgv-graph-node[data-node-id="n1"]')).toBeNull();
+      const collapsedStage = container.querySelector(".pgv-graph-stage:not(.old-stage)");
+      expect(collapsedStage).not.toBeNull();
+      expect(collapsedStage!.querySelector('.pgv-graph-node[data-node-id="n1"]')).toBeNull();
 
       // Apply a diff and navigate history backwards: pkg must remain collapsed!
       const diff = createGraphDiff({
         addedNodes: [{ id: "n3", tags: ["function"], attributes: { name: "gamma" } }],
       });
       view.applyDiff(diff);
-      expect(container.querySelector('.pgv-graph-node[data-node-id="n3"]')).not.toBeNull();
-      expect(container.querySelector('.pgv-graph-node[data-node-id="n1"]')).toBeNull();
+      const afterDiffStage = container.querySelector(".pgv-graph-stage:not(.old-stage)");
+      expect(afterDiffStage).not.toBeNull();
+      expect(afterDiffStage!.querySelector('.pgv-graph-node[data-node-id="n3"]')).not.toBeNull();
+      expect(afterDiffStage!.querySelector('.pgv-graph-node[data-node-id="n1"]')).toBeNull();
 
       // Open history panel and step back
       const historyToggle = container.querySelector<HTMLButtonElement>('button[aria-label="Toggle History Navigation"]');
