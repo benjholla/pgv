@@ -36,9 +36,12 @@ describe('Dropdown Keyboard Navigation', () => {
 
     downloadDropdownBtn.click();
 
-    const dropdownMenu = container.querySelector("#pgv-download-dropdown-menu.open") as HTMLElement;
-    expect(dropdownMenu).toBeDefined();
+    const menuId = downloadDropdownBtn.getAttribute("aria-controls");
+    expect(menuId).toBeTruthy();
+
+    const dropdownMenu = container.querySelector(".pgv-dropdown-menu.open") as HTMLElement;
     expect(dropdownMenu).not.toBeNull();
+    expect(dropdownMenu.id).toBe(menuId);
 
     const options = dropdownMenu.querySelectorAll(".pgv-dropdown-option");
     expect(options.length).toBeGreaterThan(1);
