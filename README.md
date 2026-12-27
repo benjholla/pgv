@@ -135,6 +135,67 @@ examples/
 ```
 </details>
 
+## Host Theming & CSS Variables
+
+`GraphView` supports `theme: "auto"` (default, reactively tracks `prefers-color-scheme`), `"light"`, and `"dark"`, as well as programmatic updates via `view.setTheme(...)`. All visual tokens are exposed as `--pgv-*` CSS custom properties on `.pgv-graph-view`, making it straightforward to inherit host themes in VS Code webviews and JupyterLab:
+
+<details>
+<summary><b>VS Code Webview (<code>--vscode-*</code>) &amp; JupyterLab (<code>--jp-*</code>) variable mapping</b></summary>
+
+**VS Code Webview:**
+
+```css
+.pgv-graph-view {
+  --pgv-color-bg: var(--vscode-editor-background);
+  --pgv-color-fg: var(--vscode-editor-foreground);
+  --pgv-color-border: var(--vscode-panel-border);
+  --pgv-controls-bg: var(--vscode-editorWidget-background);
+  --pgv-controls-border: var(--vscode-editorWidget-border);
+  --pgv-control-button-bg: var(--vscode-button-secondaryBackground);
+  --pgv-control-button-fg: var(--vscode-button-secondaryForeground);
+  --pgv-control-button-border: var(--vscode-panel-border);
+  --pgv-node-bg: var(--vscode-sideBar-background);
+  --pgv-node-border: var(--vscode-panel-border);
+  --pgv-node-title-fg: var(--vscode-editor-foreground);
+  --pgv-node-id-fg: var(--vscode-descriptionForeground);
+  --pgv-node-attr-key-fg: var(--vscode-descriptionForeground);
+  --pgv-node-attr-val-fg: var(--vscode-editor-foreground);
+  --pgv-edge-color: var(--vscode-descriptionForeground);
+  --pgv-edge-label-fg: var(--vscode-editor-foreground);
+  --pgv-edge-label-bg: var(--vscode-editor-background);
+  --pgv-selected-color: var(--vscode-focusBorder);
+  --pgv-focus-color: var(--vscode-focusBorder);
+}
+```
+
+**JupyterLab:**
+
+```css
+.pgv-graph-view {
+  --pgv-color-bg: var(--jp-layout-color0);
+  --pgv-color-fg: var(--jp-ui-font-color1);
+  --pgv-color-border: var(--jp-border-color1);
+  --pgv-controls-bg: var(--jp-layout-color2);
+  --pgv-controls-border: var(--jp-border-color2);
+  --pgv-control-button-bg: var(--jp-layout-color1);
+  --pgv-control-button-fg: var(--jp-ui-font-color1);
+  --pgv-control-button-border: var(--jp-border-color1);
+  --pgv-node-bg: var(--jp-layout-color1);
+  --pgv-node-border: var(--jp-border-color1);
+  --pgv-node-title-fg: var(--jp-ui-font-color0);
+  --pgv-node-id-fg: var(--jp-ui-font-color2);
+  --pgv-node-attr-key-fg: var(--jp-ui-font-color2);
+  --pgv-node-attr-val-fg: var(--jp-ui-font-color1);
+  --pgv-edge-color: var(--jp-ui-font-color2);
+  --pgv-edge-label-fg: var(--jp-ui-font-color1);
+  --pgv-edge-label-bg: var(--jp-layout-color0);
+  --pgv-selected-color: var(--jp-brand-color1);
+  --pgv-focus-color: var(--jp-brand-color1);
+}
+```
+
+</details>
+
 ## Package Notes
 
 The package is configured for ESM publishing with generated TypeScript declarations and clean subpath exports:

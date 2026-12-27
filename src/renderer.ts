@@ -132,9 +132,15 @@ export interface GraphViewOptions {
   readonly selection?: SelectionState;
 
   /**
-   * The initial theme mode. Default is to follow system preferences.
+   * The initial theme mode. Defaults to `"auto"`, which follows the host's
+   * `prefers-color-scheme` preference reactively.
    */
-  readonly theme?: "light" | "dark";
+  readonly theme?: GraphViewTheme;
+
+  /**
+   * Optional initial set of collapsed node IDs to restore persisted view state.
+   */
+  readonly collapsedNodes?: Iterable<string>;
 
   /**
    * If true, enables interactive panning, zooming, and a minimap control layer.
@@ -152,13 +158,20 @@ export interface GraphViewOptions {
   readonly controlsCollapsed?: boolean;
 
   /**
+   * Granular visibility toggles for built-in toolbar controls, useful for
+   * restricted host environments (e.g. VS Code webviews or sandboxed MCP iframes).
+   */
+  readonly controls?: GraphViewControlsOptions;
+
+  /**
    * The maximum number of historical `GraphDiff` changes to keep in memory for
    * undo/redo navigation. Set to 0 to disable history tracking.
    */
   readonly maxHistory?: number;
 
   /**
-   * Callback invoked when the user toggles the theme via the built-in control.
+   * Callback invoked when the active resolved theme changes (either via the
+   * built-in toggle button or a system `prefers-color-scheme` change in `"auto"` mode).
    */
   readonly onThemeChange?: (theme: "light" | "dark") => void;
 
@@ -168,14 +181,51 @@ export interface GraphViewOptions {
   readonly onNodeClick?: (nodeId: string, event: Event) => void;
 
   /**
+   * Callback invoked when a node is double-clicked.
+   */
+  readonly onNodeDoubleClick?: (nodeId: string, event: MouseEvent) => void;
+
+  /**
    * Callback invoked when an edge is clicked or activated via keyboard.
    */
   readonly onEdgeClick?: (edgeId: string, event: Event) => void;
 
   /**
-   * Callback invoked when a search action changes the active selection.
+   * Callback invoked when an edge is double-clicked.
+   */
+  readonly onEdgeDoubleClick?: (edgeId: string, event: MouseEvent) => void;
+
+  /**
+   * Callback invoked when a context menu event is triggered on a node, edge, or canvas.
+   */
+  readonly onContextMenu?: (target: GraphContextMenuTarget, event: MouseEvent) => void;
+
+  /**
+   * Callback invoked when a search action or clear button changes the active selection.
    */
   readonly onSelectionChange?: (selection: SelectionState) => void;
+
+  /**
+   * Callback invoked when the user collapses or expands a node.
+   */
+  readonly onCollapseChange?: (collapsedNodes: ReadonlySet<string>) => void;
+
+  /**
+   * Callback invoked when the viewport pan/zoom transform changes.
+   */
+  readonly onViewportChange?: (viewport: ViewportState) => void;
+
+  /**
+   * Callback invoked when the host container is resized.
+   */
+  readonly onResize?: (size: { readonly width: number; readonly height: number }) => void;
+
+  /**
+   * Custom export hook invoked when the user triggers a download from the UI.
+   * When provided, replaces the default `<a download>` browser download behavior so
+   * sandboxed hosts (such as VS Code webviews and MCP apps) can handle exports directly.
+   */
+  readonly onExport?: (result: ExportResult) => void | Promise<void>;
 
   /**
    * Callback invoked when the active graph state changes (e.g., via history navigation).
@@ -199,10 +249,85 @@ export interface GraphViewOptions {
 
 }
 
-interface ViewportState {
-  x: number;
-  y: number;
-  scale: number;
+/**
+ * Supported theme preferences for `GraphView`.
+ */
+export type GraphViewTheme = "light" | "dark" | "auto";
+
+/**
+ * Supported export formats for `GraphView`.
+ */
+export type ExportFormat = "svg" | "png" | "jpeg" | "json";
+
+/**
+ * Payload produced when exporting a graph via the UI download button or programmatic export APIs.
+ */
+export interface ExportResult {
+  /** The export format (`"svg"`, `"png"`, `"jpeg"`, or `"json"`). */
+  readonly format: ExportFormat;
+  /** Suggested filename with timestamp and extension. */
+  readonly filename: string;
+  /** MIME type of the exported data. */
+  readonly mimeType: string;
+  /** Data URL for image formats (`svg`, `png`, `jpeg`) or formatted JSON string for `json`. */
+  readonly data: string;
+}
+
+/**
+ * Granular visibility configuration for built-in `GraphView` toolbar controls.
+ */
+export interface GraphViewControlsOptions {
+  /** Show or hide the entire controls panel. Defaults to `true`. */
+  readonly visible?: boolean;
+  /** Show or hide the search toggle button. Defaults to `true`. */
+  readonly search?: boolean;
+  /** Show or hide the fullscreen toggle button. Defaults to `true`. */
+  readonly fullscreen?: boolean;
+  /** Show or hide the download/export split button. Defaults to `true`. */
+  readonly download?: boolean;
+  /** Show or hide the minimap toggle button (when `usePanZoom` is enabled). Defaults to `true`. */
+  readonly minimap?: boolean;
+  /** Show or hide the zoom and pan button groups (when `usePanZoom` is enabled). Defaults to `true`. */
+  readonly panZoom?: boolean;
+  /** Show or hide the clear selection button. Defaults to `true`. */
+  readonly clearSelection?: boolean;
+  /** Show or hide the history toggle button (when `maxHistory > 0`). Defaults to `true`. */
+  readonly history?: boolean;
+  /** Show or hide the collapse controls button. Defaults to `true`. */
+  readonly collapse?: boolean;
+}
+
+/**
+ * Target descriptor passed to `GraphViewOptions.onContextMenu`.
+ */
+export type GraphContextMenuTarget =
+  | {
+      /** Indicates a node was targeted. */
+      readonly type: "node";
+      /** The ID of the targeted node. */
+      readonly id: string;
+    }
+  | {
+      /** Indicates an edge was targeted. */
+      readonly type: "edge";
+      /** The ID of the targeted edge. */
+      readonly id: string;
+    }
+  | {
+      /** Indicates the empty graph canvas/viewport was targeted. */
+      readonly type: "canvas";
+    };
+
+/**
+ * Camera transform state representing the viewport's translation and zoom scale.
+ */
+export interface ViewportState {
+  /** Horizontal translation offset in physical pixels. */
+  readonly x: number;
+  /** Vertical translation offset in physical pixels. */
+  readonly y: number;
+  /** Zoom scale factor (`1` is 100%, clamped to `>= 0.1`). */
+  readonly scale: number;
 }
 
 import { type GraphDiff, applyGraphDiff, graphSnapshotToJson } from "./model";
@@ -243,16 +368,22 @@ export class GraphView {
   #options: GraphViewOptions;
   #graph: GraphSnapshot | null = null;
   #layout: LayoutSnapshot | null = null;
-  #viewportState: ViewportState = { x: 0, y: 0, scale: 1 };
+  #viewportState: { x: number; y: number; scale: number } = { x: 0, y: 0, scale: 1 };
+  #lastNotifiedViewport: ViewportState | null = null;
   #eventsAbortController: AbortController | null = null;
   #panZoomAbortController: AbortController | null = null;
+  #viewportResizeObserver: ResizeObserver | null = null;
+  #lastContainerSize: { width: number; height: number } = { width: 0, height: 0 };
+  #themePreference: GraphViewTheme = "auto";
   #currentTheme: "light" | "dark";
+  #themeAbortController: AbortController | null = null;
+  #legacyThemeCleanup: (() => void) | null = null;
   #minimapOpen: boolean = false;
   #historyOpen: boolean = false;
   #firstRender: boolean = true;
   #minimapResizeObserver: ResizeObserver | null = null;
   #minimapAbortController: AbortController | null = null;
-  #downloadFormat: "svg" | "png" | "jpeg" | "json" = "svg";
+  #downloadFormat: ExportFormat = "svg";
   #downloadDropdownOpen: boolean = false;
   #downloadAbortController: AbortController | null = null;
   #searchDropdownOpen: boolean = false;
@@ -305,10 +436,15 @@ export class GraphView {
     this.container = container;
     this.#schema = schema;
     this.#options = options;
-    this.#currentTheme = options.theme ?? (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    this.#themePreference = options.theme ?? "auto";
+    this.#currentTheme = this.#themePreference === "auto" ? this.#resolveSystemTheme() : this.#themePreference;
+    if (options.collapsedNodes !== undefined) {
+      this.#collapsedNodes = new Set(options.collapsedNodes);
+    }
     if (options.controlsCollapsed !== undefined) {
       this.#controlsCollapsed = options.controlsCollapsed;
     }
+    this.#setupThemeListener();
   }
 
   /**
@@ -327,11 +463,16 @@ export class GraphView {
       this.#smartGraphType = this.#options.smartView.graphTypes[0];
     }
     if (options.theme !== undefined) {
-      this.#currentTheme = options.theme;
+      this.#themePreference = options.theme;
+      this.#currentTheme = this.#themePreference === "auto" ? this.#resolveSystemTheme() : this.#themePreference;
+    }
+    if (options.collapsedNodes !== undefined) {
+      this.#collapsedNodes = new Set(options.collapsedNodes);
     }
     if (options.controlsCollapsed !== undefined) {
       this.#controlsCollapsed = options.controlsCollapsed;
     }
+    this.#setupThemeListener();
     this.#layout =
       this.#options.layout ?? verticalLayout(graph, { ...this.#options.layoutOptions, collapsedNodes: this.#collapsedNodes, containmentTags: new Set(this.#schema.containment || []) }, this.#schema);
 
@@ -357,26 +498,283 @@ export class GraphView {
 
     this.#options = { ...this.#options, ...options };
 
+    const keys = Object.keys(options) as Array<keyof GraphViewOptions>;
+    const onlySelectionUpdated =
+      keys.length > 0 &&
+      keys.every((k) => k === "selection") &&
+      this.container.querySelector(".pgv-graph-stage") !== null;
+    if (onlySelectionUpdated) {
+      this.#applySelectionToDom();
+      return;
+    }
+
     if (options.theme !== undefined) {
-      this.#currentTheme = options.theme;
+      this.#themePreference = options.theme;
+      this.#currentTheme = this.#themePreference === "auto" ? this.#resolveSystemTheme() : this.#themePreference;
+      this.#setupThemeListener();
+    }
+
+    if (options.collapsedNodes !== undefined) {
+      this.#collapsedNodes = new Set(options.collapsedNodes);
     }
 
     if (options.layout !== undefined && options.layout !== oldLayout) {
       this.#layout = options.layout;
-    } else if (options.layoutOptions !== undefined && options.layoutOptions !== oldLayoutOptions && this.#graph) {
+    } else if (
+      (options.layoutOptions !== undefined && options.layoutOptions !== oldLayoutOptions || options.collapsedNodes !== undefined) &&
+      this.#graph
+    ) {
       this.#layout = verticalLayout(this.#graph, { ...this.#options.layoutOptions, collapsedNodes: this.#collapsedNodes, containmentTags: new Set(this.#schema.containment || []) }, this.#schema);
     }
-    if (this.#clearSelectionBtn) {
-      this.#clearSelectionBtn.setAttribute("aria-disabled", !this.#options.selection || (this.#options.selection.nodes.size === 0 && this.#options.selection.edges.size === 0) ? "true" : "false");
-      if (this.#clearSelectionBtn.getAttribute("aria-disabled") === "true") {
-        this.#clearSelectionBtn.title = "No nodes or edges selected";
-        this.#clearSelectionBtn.setAttribute("aria-label", "No nodes or edges selected");
-      } else {
-        this.#clearSelectionBtn.title = "Clear Selection";
-        this.#clearSelectionBtn.setAttribute("aria-label", "Clear Selection");
+    this.#updateClearSelectionButton();
+    this.#render();
+  }
+
+  /**
+   * Returns the currently rendered graph snapshot, or `null` if no graph has been set.
+   */
+  getGraph(): GraphSnapshot | null {
+    return this.#graph;
+  }
+
+  /**
+   * Returns the current layout snapshot, or `null` if no graph has been set.
+   */
+  getLayout(): LayoutSnapshot | null {
+    return this.#layout;
+  }
+
+  /**
+   * Returns a defensive copy of the current node and edge selection state.
+   */
+  getSelection(): SelectionState {
+    return {
+      nodes: new Set(this.#options.selection?.nodes),
+      edges: new Set(this.#options.selection?.edges),
+    };
+  }
+
+  /**
+   * Updates the active node and edge selection in place without rebuilding the DOM.
+   *
+   * @param selection The new node and edge selection state.
+   */
+  setSelection(selection: SelectionState): void {
+    this.#options = {
+      ...this.#options,
+      selection: {
+        nodes: new Set(selection.nodes),
+        edges: new Set(selection.edges),
+      },
+    };
+    this.#applySelectionToDom();
+  }
+
+  /**
+   * Returns a defensive copy of the currently collapsed node IDs.
+   */
+  getCollapsedNodes(): ReadonlySet<string> {
+    return new Set(this.#collapsedNodes);
+  }
+
+  /**
+   * Programmatically replaces the set of collapsed nodes, recomputing layout and re-rendering if a graph is mounted.
+   *
+   * @param nodeIds Iterable of node IDs that should be collapsed.
+   */
+  setCollapsedNodes(nodeIds: Iterable<string>): void {
+    this.#collapsedNodes = new Set(nodeIds);
+    if (this.#graph) {
+      this.#layout = verticalLayout(
+        this.#graph,
+        {
+          ...this.#options.layoutOptions,
+          collapsedNodes: this.#collapsedNodes,
+          containmentTags: new Set(this.#schema.containment || []),
+        },
+        this.#schema
+      );
+      this.#render(true);
+    }
+  }
+
+  /**
+   * Returns the currently active resolved theme (`"light"` or `"dark"`).
+   */
+  getTheme(): "light" | "dark" {
+    return this.#currentTheme;
+  }
+
+  /**
+   * Updates the view's theme preference (`"light"`, `"dark"`, or `"auto"`).
+   * When set to `"auto"`, the view follows `prefers-color-scheme` changes reactively.
+   *
+   * @param theme The new theme preference.
+   */
+  setTheme(theme: GraphViewTheme): void {
+    this.#themePreference = theme;
+    this.#currentTheme = theme === "auto" ? this.#resolveSystemTheme() : theme;
+    this.#setupThemeListener();
+    if (this.#graph && this.#layout) {
+      this.#render();
+    }
+  }
+
+  /**
+   * Returns a copy of the current viewport pan and zoom transform.
+   */
+  getViewport(): ViewportState {
+    return {
+      x: this.#viewportState.x,
+      y: this.#viewportState.y,
+      scale: this.#viewportState.scale,
+    };
+  }
+
+  /**
+   * Programmatically updates the viewport pan (`x`, `y`) and/or zoom (`scale`).
+   * Scale values are clamped to a minimum of `0.1`.
+   *
+   * @param viewport Partial viewport transform values to apply.
+   */
+  setViewport(viewport: Partial<ViewportState>): void {
+    if (typeof viewport.x === "number" && Number.isFinite(viewport.x)) {
+      this.#viewportState.x = viewport.x;
+    }
+    if (typeof viewport.y === "number" && Number.isFinite(viewport.y)) {
+      this.#viewportState.y = viewport.y;
+    }
+    if (typeof viewport.scale === "number" && Number.isFinite(viewport.scale)) {
+      this.#viewportState.scale = Math.max(0.1, viewport.scale);
+    }
+    this.#applyViewport();
+  }
+
+  /**
+   * Fits and centers the entire graph within the current viewport bounds.
+   */
+  fitToView(): void {
+    this.#reset();
+  }
+
+  /**
+   * Resets the camera transform so the full graph fits centered within the viewport.
+   * Alias for {@link fitToView}.
+   */
+  resetView(): void {
+    this.#reset();
+  }
+
+  /**
+   * Centers the viewport on the specified node.
+   *
+   * @param nodeId The ID of the node to focus.
+   * @returns `true` if the node exists in the current layout and was focused; otherwise `false`.
+   */
+  focusNode(nodeId: string): boolean {
+    return this.#centerOnGraphElement("node", nodeId);
+  }
+
+  /**
+   * Centers the viewport on the specified edge.
+   *
+   * @param edgeId The ID of the edge to focus.
+   * @returns `true` if the edge exists in the current graph and layout and was focused; otherwise `false`.
+   */
+  focusEdge(edgeId: string): boolean {
+    return this.#centerOnGraphElement("edge", edgeId);
+  }
+
+  #updateClearSelectionButton(): void {
+    if (!this.#clearSelectionBtn) return;
+    const isEmpty = !this.#options.selection || (this.#options.selection.nodes.size === 0 && this.#options.selection.edges.size === 0);
+    this.#clearSelectionBtn.setAttribute("aria-disabled", isEmpty ? "true" : "false");
+    if (isEmpty) {
+      this.#clearSelectionBtn.title = "No nodes or edges selected";
+      this.#clearSelectionBtn.setAttribute("aria-label", "No nodes or edges selected");
+    } else {
+      this.#clearSelectionBtn.title = "Clear Selection";
+      this.#clearSelectionBtn.setAttribute("aria-label", "Clear Selection");
+    }
+  }
+
+  #applySelectionToDom(): void {
+    const selectedNodes = this.#options.selection?.nodes;
+    const selectedEdges = this.#options.selection?.edges;
+
+    const nodeElements = this.container.querySelectorAll<HTMLElement>(".pgv-graph-node, .pgv-compound-node");
+    for (let i = 0; i < nodeElements.length; i++) {
+      const el = nodeElements[i];
+      const nodeId = el.dataset.nodeId;
+      const isSelected = Boolean(nodeId && selectedNodes?.has(nodeId));
+      el.classList.toggle("pgv-selected", isSelected);
+      el.setAttribute("aria-pressed", isSelected ? "true" : "false");
+    }
+
+    const edgeElements = this.container.querySelectorAll<SVGElement>(".pgv-graph-edge");
+    for (let i = 0; i < edgeElements.length; i++) {
+      const el = edgeElements[i];
+      const edgeId = (el as unknown as HTMLElement).dataset.edgeId;
+      const isSelected = Boolean(edgeId && selectedEdges?.has(edgeId));
+      el.classList.toggle("pgv-selected", isSelected);
+      el.setAttribute("aria-pressed", isSelected ? "true" : "false");
+    }
+
+    this.#updateClearSelectionButton();
+
+    if (this.#minimapOpen) {
+      const canvas = this.container.querySelector<HTMLCanvasElement>(".pgv-minimap-canvas");
+      if (canvas) {
+        this.#drawMinimap(canvas);
       }
     }
-    this.#render();
+  }
+
+  #resolveSystemTheme(): "light" | "dark" {
+    return typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  }
+
+  #setupThemeListener(): void {
+    this.#teardownThemeListener();
+    if (this.#themePreference !== "auto") {
+      return;
+    }
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mql = window.matchMedia("(prefers-color-scheme: dark)");
+    if (!mql) {
+      return;
+    }
+    const handleChange = (event: MediaQueryListEvent) => {
+      if (this.#themePreference !== "auto") return;
+      const nextTheme: "light" | "dark" = event.matches ? "dark" : "light";
+      if (nextTheme !== this.#currentTheme) {
+        this.#currentTheme = nextTheme;
+        this.#options.onThemeChange?.(this.#currentTheme);
+        if (this.#graph && this.#layout) {
+          this.#render();
+        }
+      }
+    };
+    if (typeof mql.addEventListener === "function") {
+      this.#themeAbortController = new AbortController();
+      mql.addEventListener("change", handleChange, { signal: this.#themeAbortController.signal });
+    } else if (typeof mql.addListener === "function") {
+      mql.addListener(handleChange);
+      this.#legacyThemeCleanup = () => mql.removeListener(handleChange);
+    }
+  }
+
+  #teardownThemeListener(): void {
+    this.#themeAbortController?.abort();
+    this.#themeAbortController = null;
+    this.#legacyThemeCleanup?.();
+    this.#legacyThemeCleanup = null;
   }
 
   /**
@@ -602,17 +1000,20 @@ export class GraphView {
     this.#centerOnGraphElement(result.type, result.id);
   }
 
-  #centerOnGraphElement(type: "node" | "edge", id: string): void {
-    if (!this.#layout) return;
+  #centerOnGraphElement(type: "node" | "edge", id: string): boolean {
+    if (!this.#layout) return false;
 
     let focusX = 0;
     let focusY = 0;
+    let found = false;
 
     if (type === "node") {
       const pos = this.#layout.positions.get(id);
       if (pos) {
-        focusX = pos.x + this.#layout.nodeSize.width / 2;
-        focusY = pos.y + this.#layout.nodeSize.height / 2;
+        const size = this.#layout.nodeSizes?.get(id) ?? this.#layout.nodeSize;
+        focusX = pos.x + size.width / 2;
+        focusY = pos.y + size.height / 2;
+        found = true;
       }
     } else {
       const edge = this.#graph?.edges.get(id);
@@ -620,25 +1021,30 @@ export class GraphView {
         const sourcePos = this.#layout.positions.get(edge.source);
         const targetPos = this.#layout.positions.get(edge.target);
         if (sourcePos && targetPos) {
+          const sourceSize = this.#layout.nodeSizes?.get(edge.source) ?? this.#layout.nodeSize;
           // Focus shifted slightly from source node towards target
-          focusX = sourcePos.x + this.#layout.nodeSize.width / 2 + (targetPos.x - sourcePos.x) * 0.1;
-          focusY = sourcePos.y + this.#layout.nodeSize.height / 2 + (targetPos.y - sourcePos.y) * 0.1;
+          focusX = sourcePos.x + sourceSize.width / 2 + (targetPos.x - sourcePos.x) * 0.1;
+          focusY = sourcePos.y + sourceSize.height / 2 + (targetPos.y - sourcePos.y) * 0.1;
+          found = true;
         }
       }
     }
 
-    if (focusX > 0 || focusY > 0) {
-      const viewportElement = this.container.querySelector('.pgv-viewport');
-      if (viewportElement) {
-        const vw = viewportElement.clientWidth;
-        const vh = viewportElement.clientHeight;
-
-        this.#viewportState.scale = 1;
-        this.#viewportState.x = vw / 2 - focusX;
-        this.#viewportState.y = vh / 2 - focusY;
-        this.#applyViewport();
-      }
+    if (!found) {
+      return false;
     }
+
+    const viewportElement = this.container.querySelector<HTMLElement>(`.${PGV_VIEWPORT_CLASS}`);
+    const boundsElement = viewportElement ?? this.container;
+    const rect = boundsElement.getBoundingClientRect();
+    const vw = boundsElement.clientWidth || rect.width;
+    const vh = boundsElement.clientHeight || rect.height;
+
+    this.#viewportState.scale = 1;
+    this.#viewportState.x = vw / 2 - focusX;
+    this.#viewportState.y = vh / 2 - focusY;
+    this.#applyViewport();
+    return true;
   }
 
   #navigateHistory(direction: "left" | "right" | "fast-forward" | "fast-rewind"): void {
@@ -665,7 +1071,7 @@ export class GraphView {
     }
 
     this.#graph = current;
-    this.#layout = verticalLayout(this.#graph, { ...this.#options.layoutOptions, containmentTags: new Set(this.#schema.containment || []) }, this.#schema);
+    this.#layout = verticalLayout(this.#graph, { ...this.#options.layoutOptions, collapsedNodes: this.#collapsedNodes, containmentTags: new Set(this.#schema.containment || []) }, this.#schema);
     this.#options.onGraphChange?.(this.#graph);
     this.#render(true);
   }
@@ -711,6 +1117,7 @@ export class GraphView {
         }
       }
 
+      this.#options.onCollapseChange?.(new Set(this.#collapsedNodes));
       this.#layout = verticalLayout(this.#graph, { ...this.#options.layoutOptions, collapsedNodes: this.#collapsedNodes, containmentTags: new Set(this.#schema.containment || []) }, this.#schema);
       this.#render(true);
     }
@@ -752,10 +1159,14 @@ export class GraphView {
     this.#graph = null;
     this.#layout = null;
     this.#firstRender = true;
+    this.#lastNotifiedViewport = null;
     this.#eventsAbortController?.abort();
     this.#eventsAbortController = null;
     this.#panZoomAbortController?.abort();
     this.#panZoomAbortController = null;
+    this.#viewportResizeObserver?.disconnect();
+    this.#viewportResizeObserver = null;
+    this.#teardownThemeListener();
     this.#minimapResizeObserver?.disconnect();
     this.#minimapResizeObserver = null;
     this.#minimapAbortController?.abort();
@@ -910,13 +1321,12 @@ export class GraphView {
         bottomContainer.appendChild(smartPanel);
       }
 
-      bottomContainer.appendChild(this.#renderControls());
+      if (this.#options.controls?.visible !== false) {
+        bottomContainer.appendChild(this.#renderControls());
+      }
 
       if (bottomContainer.children.length > 0) {
         root.appendChild(bottomContainer);
-      }
-
-      if (this.#options.maxHistory && this.#options.maxHistory > 0) {
       }
 
       root.appendChild(viewport);
@@ -932,6 +1342,7 @@ export class GraphView {
 
     if (this.#firstRender) {
       this.#setupEvents(this.container);
+      this.#setupViewportResizeObserver();
     }
 
     if (animate && oldStage && oldPanZoomLayer) {
@@ -1646,7 +2057,17 @@ export class GraphView {
     buttonsContainer.setAttribute("aria-label", "Main view controls");
 
 
-    if (this.#options.usePanZoom) {
+    const controlOpts = this.#options.controls;
+    const showPanZoom = Boolean(this.#options.usePanZoom) && controlOpts?.panZoom !== false;
+    const showSearch = controlOpts?.search !== false;
+    const showHistory = Boolean(this.#options.maxHistory && this.#options.maxHistory > 0) && controlOpts?.history !== false;
+    const showMinimap = Boolean(this.#options.usePanZoom) && controlOpts?.minimap !== false;
+    const showClearSelection = controlOpts?.clearSelection !== false;
+    const showCollapse = controlOpts?.collapse !== false;
+    const showFullscreen = controlOpts?.fullscreen !== false;
+    const showDownload = controlOpts?.download !== false;
+
+    if (showPanZoom) {
       const zoomButtons = [
         { id: "zoom-in", icon: icons.plus, action: () => this.#zoom(0.1), label: "Zoom In" },
         { id: "zoom-out", icon: icons.minus, action: () => this.#zoom(-0.1), label: "Zoom Out" },
@@ -1691,28 +2112,30 @@ export class GraphView {
       topButtonsContainer.setAttribute("aria-label", "Miscellaneous controls");
 
       // Row 1: Search, History, Minimap
-      const searchToggleBtn = this.#createControlButton({
-        icon: icons.search,
-        action: () => {
-          this.#searchOpen = !this.#searchOpen;
-          this.#render();
-          if (this.#searchOpen) {
-            requestAnimationFrame(() => {
-              if (this.#searchMode === "node-attribute" || this.#searchMode === "edge-attribute" || this.#searchMode === "attribute") {
-                this.#searchKeyInputRef?.focus();
-              } else {
-                this.#searchInputRef?.focus();
-              }
-            });
-          }
-        },
-        label: "Toggle Search",
-      });
-      searchToggleBtn.classList.add("pgv-search-toggle-btn");
-      searchToggleBtn.setAttribute("aria-pressed", this.#searchOpen ? "true" : "false");
-      topButtonsContainer.appendChild(searchToggleBtn);
+      if (showSearch) {
+        const searchToggleBtn = this.#createControlButton({
+          icon: icons.search,
+          action: () => {
+            this.#searchOpen = !this.#searchOpen;
+            this.#render();
+            if (this.#searchOpen) {
+              requestAnimationFrame(() => {
+                if (this.#searchMode === "node-attribute" || this.#searchMode === "edge-attribute" || this.#searchMode === "attribute") {
+                  this.#searchKeyInputRef?.focus();
+                } else {
+                  this.#searchInputRef?.focus();
+                }
+              });
+            }
+          },
+          label: "Toggle Search",
+        });
+        searchToggleBtn.classList.add("pgv-search-toggle-btn");
+        searchToggleBtn.setAttribute("aria-pressed", this.#searchOpen ? "true" : "false");
+        topButtonsContainer.appendChild(searchToggleBtn);
+      }
 
-      if (this.#options.maxHistory && this.#options.maxHistory > 0) {
+      if (showHistory) {
         const historyToggleBtn = this.#createControlButton({
           icon: icons.history,
           action: () => {
@@ -1726,7 +2149,7 @@ export class GraphView {
         topButtonsContainer.appendChild(historyToggleBtn);
       }
 
-      if (this.#options.usePanZoom) {
+      if (showMinimap) {
         const minimapToggleBtn = this.#createControlButton({
           icon: icons.map,
           action: () => this.#toggleMinimap(),
@@ -1734,7 +2157,9 @@ export class GraphView {
         });
         minimapToggleBtn.setAttribute("aria-pressed", this.#minimapOpen ? "true" : "false");
         topButtonsContainer.appendChild(minimapToggleBtn);
+      }
 
+      if (showPanZoom) {
         const mobileResetBtn = this.#createControlButton({
           icon: icons.reset,
           action: () => this.#reset(),
@@ -1744,20 +2169,20 @@ export class GraphView {
         topButtonsContainer.appendChild(mobileResetBtn);
       }
 
-      // Row 2: Clear, Theme, Future Placeholder
-      this.#clearSelectionBtn = this.#createControlButton({
-        icon: icons.eraser,
-        action: () => {
-          this.#options.onSelectionChange?.({ nodes: new Set(), edges: new Set() });
-        },
-        label: "Clear Selection",
-      });
-      this.#clearSelectionBtn.setAttribute("aria-disabled", !this.#options.selection || (this.#options.selection.nodes.size === 0 && this.#options.selection.edges.size === 0) ? "true" : "false");
-      if (this.#clearSelectionBtn.getAttribute("aria-disabled") === "true") {
-        this.#clearSelectionBtn.title = "No nodes or edges selected";
-        this.#clearSelectionBtn.setAttribute("aria-label", "No nodes or edges selected");
+      // Row 2: Clear, Theme, Collapse, Fullscreen
+      if (showClearSelection) {
+        this.#clearSelectionBtn = this.#createControlButton({
+          icon: icons.eraser,
+          action: () => {
+            this.#options.onSelectionChange?.({ nodes: new Set(), edges: new Set() });
+          },
+          label: "Clear Selection",
+        });
+        this.#updateClearSelectionButton();
+        topButtonsContainer.appendChild(this.#clearSelectionBtn);
+      } else {
+        this.#clearSelectionBtn = null;
       }
-      topButtonsContainer.appendChild(this.#clearSelectionBtn);
 
       if (this.#options.useThemeToggle) {
         const themeIcon = this.#currentTheme === "light" ? icons.sun : icons.moon;
@@ -1769,161 +2194,172 @@ export class GraphView {
         }));
       }
 
-      // Add collapse button
-      const collapseBtn = this.#createControlButton({
-        icon: icons.collapse,
-        action: () => {
-          this.#controlsCollapsed = true;
-          this.#render();
-        },
-        label: "Collapse Controls",
-      });
-      collapseBtn.setAttribute("aria-expanded", "true");
-      topButtonsContainer.appendChild(collapseBtn);
+      if (showCollapse) {
+        const collapseBtn = this.#createControlButton({
+          icon: icons.collapse,
+          action: () => {
+            this.#controlsCollapsed = true;
+            this.#render();
+          },
+          label: "Collapse Controls",
+        });
+        collapseBtn.setAttribute("aria-expanded", "true");
+        topButtonsContainer.appendChild(collapseBtn);
+      }
 
-      // Add fullscreen toggle button
-      const fullscreenBtn = this.#createControlButton({
-        icon: this.#isFullscreen ? icons.fullscreenExit : icons.fullscreenEnter,
-        action: () => this.#toggleFullscreen(),
-        label: this.#isFullscreen ? "Exit Fullscreen" : "Enter Fullscreen",
-      });
-      fullscreenBtn.setAttribute("aria-pressed", this.#isFullscreen ? "true" : "false");
-      topButtonsContainer.appendChild(fullscreenBtn);
+      if (showFullscreen) {
+        const fullscreenBtn = this.#createControlButton({
+          icon: this.#isFullscreen ? icons.fullscreenExit : icons.fullscreenEnter,
+          action: () => this.#toggleFullscreen(),
+          label: this.#isFullscreen ? "Exit Fullscreen" : "Enter Fullscreen",
+        });
+        fullscreenBtn.setAttribute("aria-pressed", this.#isFullscreen ? "true" : "false");
+        topButtonsContainer.appendChild(fullscreenBtn);
+      }
 
-      miscGroup.appendChild(topButtonsContainer);
+      if (topButtonsContainer.children.length > 0) {
+        miscGroup.appendChild(topButtonsContainer);
+      }
 
-      const spacer = document.createElement("div");
-      spacer.style.flexGrow = "1";
-      miscGroup.appendChild(spacer);
+      if (showDownload) {
+        const spacer = document.createElement("div");
+        spacer.style.flexGrow = "1";
+        miscGroup.appendChild(spacer);
 
-      // Download button split control
-      const downloadGroup = document.createElement("div");
-      downloadGroup.className = "pgv-control-split-button";
-      downloadGroup.setAttribute("role", "group");
-      downloadGroup.setAttribute("aria-label", "Download controls");
+        // Download button split control
+        const downloadGroup = document.createElement("div");
+        downloadGroup.className = "pgv-control-split-button";
+        downloadGroup.setAttribute("role", "group");
+        downloadGroup.setAttribute("aria-label", "Download controls");
 
-      const formatLabels: Record<string, string> = {
-        svg: " SVG",
-        png: " PNG",
-        jpeg: "JPEG",
-        json: "JSON"
-      };
+        const formatLabels: Record<string, string> = {
+          svg: " SVG",
+          png: " PNG",
+          jpeg: "JPEG",
+          json: "JSON"
+        };
 
-      const downloadBtn = document.createElement("button");
-      downloadBtn.type = "button";
-      downloadBtn.className = "pgv-download-action-btn";
-      downloadBtn.setAttribute("aria-label", "Download Graph");
-      downloadBtn.setAttribute("title", "Download Graph");
-      downloadBtn.appendChild(
-        createSvgElement("svg", {
-          "aria-hidden": "true",
-          "viewBox": "0 0 24 24",
-          "width": "16",
-          "height": "16",
-          "fill": "none",
-          "stroke": "currentColor",
-          "stroke-width": "2.5",
-          "stroke-linecap": "round",
-          "stroke-linejoin": "round"
-        }, [
-          createSvgElement("path", { "d": icons.download })
-        ])
-      );
-      const span = document.createElement("span");
-      span.textContent = formatLabels[this.#downloadFormat];
-      downloadBtn.appendChild(span);
-      downloadBtn.addEventListener("click", () => {
-        if (downloadBtn.getAttribute("aria-disabled") === "true") return;
-        this.#downloadGraph();
-      });
-      downloadGroup.appendChild(downloadBtn);
+        const downloadBtn = document.createElement("button");
+        downloadBtn.type = "button";
+        downloadBtn.className = "pgv-download-action-btn";
+        downloadBtn.setAttribute("aria-label", "Download Graph");
+        downloadBtn.setAttribute("title", "Download Graph");
+        downloadBtn.appendChild(
+          createSvgElement("svg", {
+            "aria-hidden": "true",
+            "viewBox": "0 0 24 24",
+            "width": "16",
+            "height": "16",
+            "fill": "none",
+            "stroke": "currentColor",
+            "stroke-width": "2.5",
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round"
+          }, [
+            createSvgElement("path", { "d": icons.download })
+          ])
+        );
+        const span = document.createElement("span");
+        span.textContent = formatLabels[this.#downloadFormat];
+        downloadBtn.appendChild(span);
+        downloadBtn.addEventListener("click", () => {
+          if (downloadBtn.getAttribute("aria-disabled") === "true") return;
+          this.#downloadGraph();
+        });
+        downloadGroup.appendChild(downloadBtn);
 
-      const dropdownBtn = document.createElement("button");
-      dropdownBtn.type = "button";
-      dropdownBtn.className = "pgv-download-dropdown-btn";
-      dropdownBtn.setAttribute("aria-label", "Select Download Format");
-      dropdownBtn.setAttribute("title", "Select Download Format");
-      dropdownBtn.setAttribute("aria-haspopup", "menu");
-      dropdownBtn.setAttribute("aria-controls", `${this.#instanceId}-download-dropdown-menu`);
-      dropdownBtn.setAttribute("aria-expanded", this.#downloadDropdownOpen ? "true" : "false");
-      dropdownBtn.appendChild(
-        createSvgElement("svg", {
-          "aria-hidden": "true",
-          "viewBox": "0 0 24 24",
-          "width": "14",
-          "height": "14",
-          "fill": "none",
-          "stroke": "currentColor",
-          "stroke-width": "2.5",
-          "stroke-linecap": "round",
-          "stroke-linejoin": "round"
-        }, [
-          createSvgElement("path", { "d": icons.chevronDown })
-        ])
-      );
-      downloadGroup.appendChild(dropdownBtn);
+        const dropdownBtn = document.createElement("button");
+        dropdownBtn.type = "button";
+        dropdownBtn.className = "pgv-download-dropdown-btn";
+        dropdownBtn.setAttribute("aria-label", "Select Download Format");
+        dropdownBtn.setAttribute("title", "Select Download Format");
+        dropdownBtn.setAttribute("aria-haspopup", "menu");
+        dropdownBtn.setAttribute("aria-controls", `${this.#instanceId}-download-dropdown-menu`);
+        dropdownBtn.setAttribute("aria-expanded", this.#downloadDropdownOpen ? "true" : "false");
+        dropdownBtn.appendChild(
+          createSvgElement("svg", {
+            "aria-hidden": "true",
+            "viewBox": "0 0 24 24",
+            "width": "14",
+            "height": "14",
+            "fill": "none",
+            "stroke": "currentColor",
+            "stroke-width": "2.5",
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round"
+          }, [
+            createSvgElement("path", { "d": icons.chevronDown })
+          ])
+        );
+        downloadGroup.appendChild(dropdownBtn);
 
-      const closeDropdown = () => {
-        this.#downloadDropdownOpen = false;
-        toggleDropdownState(false, dropdownBtn, dropdownMenu);
-      };
-
-      const updateFormatLabel = () => {
-        const span = downloadBtn.querySelector("span");
-        if (span) {
-          span.textContent = formatLabels[this.#downloadFormat];
-        }
-      };
-
-      const formats = ["svg", "png", "jpeg", "json"] as const;
-      const dropdownOptions = formats.map(format => ({
-        value: format,
-        label: formatLabels[format]
-      }));
-
-      const dropdownMenu = buildDropdownMenu({
-        menuId: `${this.#instanceId}-download-dropdown-menu`,
-        isOpen: this.#downloadDropdownOpen,
-        options: dropdownOptions,
-        currentValue: this.#downloadFormat,
-        dropdownBtn,
-        onClose: closeDropdown,
-        onSelect: (value) => {
-          this.#downloadFormat = value as any;
+        const closeDropdown = () => {
           this.#downloadDropdownOpen = false;
           toggleDropdownState(false, dropdownBtn, dropdownMenu);
-          updateFormatLabel();
-          const opts = dropdownMenu.querySelectorAll(".pgv-dropdown-option");
-          for (let i = 0; i < opts.length; i++) {
-            const opt = opts[i];
-            if (opt.textContent === formatLabels[value as any]) {
-              opt.classList.add("selected");
-              opt.setAttribute("aria-checked", "true");
-            } else {
-              opt.classList.remove("selected");
-              opt.setAttribute("aria-checked", "false");
-            }
+        };
+
+        const updateFormatLabel = () => {
+          const span = downloadBtn.querySelector("span");
+          if (span) {
+            span.textContent = formatLabels[this.#downloadFormat];
           }
-          dropdownBtn.focus();
-        }
-      });
-      downloadGroup.appendChild(dropdownMenu);
+        };
 
-      dropdownBtn.addEventListener("click", (e) => {
-        if (dropdownBtn.getAttribute("aria-disabled") === "true") return;
-        e.stopPropagation();
-        this.#downloadDropdownOpen = !this.#downloadDropdownOpen;
-        toggleDropdownState(this.#downloadDropdownOpen, dropdownBtn, dropdownMenu);
-      });
+        const formats = ["svg", "png", "jpeg", "json"] as const;
+        const dropdownOptions = formats.map(format => ({
+          value: format,
+          label: formatLabels[format]
+        }));
 
-      // Close dropdown when clicking outside
-      this.#downloadAbortController?.abort();
-      this.#downloadAbortController = new AbortController();
-      setupDropdownCloseEvents(() => this.#downloadDropdownOpen, closeDropdown, dropdownBtn, dropdownMenu, this.container, this.#downloadAbortController);
+        const dropdownMenu = buildDropdownMenu({
+          menuId: `${this.#instanceId}-download-dropdown-menu`,
+          isOpen: this.#downloadDropdownOpen,
+          options: dropdownOptions,
+          currentValue: this.#downloadFormat,
+          dropdownBtn,
+          onClose: closeDropdown,
+          onSelect: (value) => {
+            this.#downloadFormat = value as ExportFormat;
+            this.#downloadDropdownOpen = false;
+            toggleDropdownState(false, dropdownBtn, dropdownMenu);
+            updateFormatLabel();
+            const opts = dropdownMenu.querySelectorAll(".pgv-dropdown-option");
+            for (let i = 0; i < opts.length; i++) {
+              const opt = opts[i];
+              if (opt.textContent === formatLabels[value]) {
+                opt.classList.add("selected");
+                opt.setAttribute("aria-checked", "true");
+              } else {
+                opt.classList.remove("selected");
+                opt.setAttribute("aria-checked", "false");
+              }
+            }
+            dropdownBtn.focus();
+          }
+        });
+        downloadGroup.appendChild(dropdownMenu);
 
-      miscGroup.appendChild(downloadGroup);
+        dropdownBtn.addEventListener("click", (e) => {
+          if (dropdownBtn.getAttribute("aria-disabled") === "true") return;
+          e.stopPropagation();
+          this.#downloadDropdownOpen = !this.#downloadDropdownOpen;
+          toggleDropdownState(this.#downloadDropdownOpen, dropdownBtn, dropdownMenu);
+        });
 
-      buttonsContainer.appendChild(miscGroup);
+        // Close dropdown when clicking outside
+        this.#downloadAbortController?.abort();
+        this.#downloadAbortController = new AbortController();
+        setupDropdownCloseEvents(() => this.#downloadDropdownOpen, closeDropdown, dropdownBtn, dropdownMenu, this.container, this.#downloadAbortController);
+
+        miscGroup.appendChild(downloadGroup);
+      } else {
+        this.#downloadAbortController?.abort();
+        this.#downloadAbortController = null;
+      }
+
+      if (miscGroup.children.length > 0) {
+        buttonsContainer.appendChild(miscGroup);
+      }
 
     // Add minimap container if pan/zoom is enabled
     if (this.#options.usePanZoom) {
@@ -2497,7 +2933,10 @@ export class GraphView {
   }
 
   #toggleTheme(): void {
-    this.#currentTheme = this.#currentTheme === "light" ? "dark" : "light";
+    const nextTheme: "light" | "dark" = this.#currentTheme === "light" ? "dark" : "light";
+    this.#themePreference = nextTheme;
+    this.#teardownThemeListener();
+    this.#currentTheme = nextTheme;
     this.#options.onThemeChange?.(this.#currentTheme);
     this.#render();
   }
@@ -2513,6 +2952,22 @@ export class GraphView {
       }
     }
     this.#updateMinimapViewport();
+
+    const prev = this.#lastNotifiedViewport;
+    if (
+      !prev ||
+      prev.x !== this.#viewportState.x ||
+      prev.y !== this.#viewportState.y ||
+      prev.scale !== this.#viewportState.scale
+    ) {
+      const snapshot: ViewportState = {
+        x: this.#viewportState.x,
+        y: this.#viewportState.y,
+        scale: this.#viewportState.scale,
+      };
+      this.#lastNotifiedViewport = snapshot;
+      this.#options.onViewportChange?.(snapshot);
+    }
   }
 
   #setupMinimap(minimap: HTMLElement, canvas: HTMLCanvasElement, viewportBox: HTMLElement): void {
@@ -2711,84 +3166,41 @@ export class GraphView {
     }
   }
 
-  async #downloadGraph(): Promise<void> {
+  /**
+   * Serializes the currently mounted graph snapshot (plus active selection, if any)
+   * as a formatted JSON string.
+   *
+   * @throws Error if no graph is currently loaded in the view.
+   */
+  exportJson(): string {
+    if (!this.#graph) {
+      throw new Error("Cannot export JSON from an empty graph view.");
+    }
+    const json: Record<string, unknown> = { ...graphSnapshotToJson(this.#graph) };
+    if (this.#options.selection) {
+      json.selection = {
+        nodes: Array.from(this.#options.selection.nodes),
+        edges: Array.from(this.#options.selection.edges),
+      };
+    }
+    return JSON.stringify(json, null, 2);
+  }
+
+  /**
+   * Renders the full graph stage (ignoring current pan/zoom transforms) to a data URL
+   * in the requested image format (`"svg"`, `"png"`, or `"jpeg"`).
+   *
+   * @param format Target image format. Defaults to `"svg"`.
+   * @returns A Promise resolving to the exported image data URL.
+   * @throws Error if no graph or rendered stage is currently mounted.
+   */
+  async exportImage(format: "svg" | "png" | "jpeg" = "svg"): Promise<string> {
     const stage = this.container.querySelector<HTMLElement>(".pgv-graph-stage");
-    if (!stage || !this.#layout || !this.#graph) return;
-
-    const downloadBtn = this.container.querySelector<HTMLButtonElement>(".pgv-download-action-btn");
-    const dropdownBtn = this.container.querySelector<HTMLButtonElement>(".pgv-download-dropdown-btn");
-    let originalBtnChildren: Element[] = [];
-    let originalDownloadTitle = "";
-    let originalDropdownTitle = "";
-
-    if (downloadBtn && dropdownBtn) {
-      originalBtnChildren = Array.from(downloadBtn.children);
-      originalDownloadTitle = downloadBtn.title;
-      originalDropdownTitle = dropdownBtn.title;
-
-      downloadBtn.setAttribute("aria-disabled", "true");
-      dropdownBtn.setAttribute("aria-disabled", "true");
-
-      downloadBtn.title = "Downloading graph...";
-      downloadBtn.setAttribute("aria-label", downloadBtn.title);
-      dropdownBtn.title = "Download in progress";
-      dropdownBtn.setAttribute("aria-label", dropdownBtn.title);
-
-      const formatLabels: Record<string, string> = { svg: " SVG", png: " PNG", jpeg: "JPEG", json: "JSON" };
-      downloadBtn.replaceChildren(
-        createSvgElement("svg", {
-          "class": "pgv-spinner",
-          "aria-hidden": "true",
-          "viewBox": "0 0 24 24",
-          "width": "16",
-          "height": "16",
-          "fill": "none",
-          "stroke": "currentColor",
-          "stroke-width": "2.5",
-          "stroke-linecap": "round",
-          "stroke-linejoin": "round"
-        }, [
-          createSvgElement("line", { "x1": "12", "y1": "2", "x2": "12", "y2": "6" }),
-          createSvgElement("line", { "x1": "12", "y1": "18", "x2": "12", "y2": "22" }),
-          createSvgElement("line", { "x1": "4.93", "y1": "4.93", "x2": "7.76", "y2": "7.76" }),
-          createSvgElement("line", { "x1": "16.24", "y1": "16.24", "x2": "19.07", "y2": "19.07" }),
-          createSvgElement("line", { "x1": "2", "y1": "12", "x2": "6", "y2": "12" }),
-          createSvgElement("line", { "x1": "18", "y1": "12", "x2": "22", "y2": "12" }),
-          createSvgElement("line", { "x1": "4.93", "y1": "19.07", "x2": "7.76", "y2": "16.24" }),
-          createSvgElement("line", { "x1": "16.24", "y1": "7.76", "x2": "19.07", "y2": "4.93" })
-        ])
-      );
-      const spinnerSpan = document.createElement("span");
-      spinnerSpan.textContent = formatLabels[this.#downloadFormat];
-      downloadBtn.appendChild(spinnerSpan);
-
-      await new Promise(resolve => requestAnimationFrame(resolve));
-      await new Promise(resolve => setTimeout(resolve, 0));
+    if (!stage || !this.#layout || !this.#graph) {
+      throw new Error("Cannot export image from an empty graph view.");
     }
 
-    try {
-      if (this.#downloadFormat === "json") {
-      const json: any = graphSnapshotToJson(this.#graph);
-
-      if (this.#options.selection) {
-        json.selection = {
-          nodes: Array.from(this.#options.selection.nodes),
-          edges: Array.from(this.#options.selection.edges)
-        };
-      }
-
-      const blob = new Blob([JSON.stringify(json, null, 2)], { type: "application/json" });
-      const dataUrl = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-      link.download = `graph-${timestamp}.json`;
-      link.href = dataUrl;
-      link.click();
-      URL.revokeObjectURL(dataUrl);
-      return;
-    }
-
-    // We want to download the entire graph, ignoring current viewport transform
+    // We want to export the entire graph, ignoring current viewport transform
     let minX = 0;
     let minY = 0;
     let maxX = this.#layout.width;
@@ -2958,39 +3370,124 @@ export class GraphView {
     }
 
     try {
-      let dataUrl: string;
-      switch (this.#downloadFormat) {
+      switch (format) {
         case "png":
-          dataUrl = await toPng(stage, options);
-          break;
+          return await toPng(stage, options);
         case "jpeg":
-          dataUrl = await toJpeg(stage, options);
-          break;
+          return await toJpeg(stage, options);
         case "svg":
         default:
-          dataUrl = await toSvg(stage, options);
-          break;
+          return await toSvg(stage, options);
       }
-
-      const link = document.createElement("a");
-      const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-      link.download = `graph-${timestamp}.${this.#downloadFormat === "jpeg" ? "jpg" : this.#downloadFormat}`;
-      link.href = dataUrl;
-      link.click();
-    } catch (error) {
-      console.error("Failed to download graph image:", error);
     } finally {
       // Restore original styles
-      if (typeof originalStyles !== 'undefined' && originalStyles) {
-        for (const [el, style] of originalStyles) {
-          if (style === null) {
-            el.removeAttribute("style");
-          } else {
-            el.setAttribute("style", style);
-          }
+      for (const [el, style] of originalStyles) {
+        if (style === null) {
+          el.removeAttribute("style");
+        } else {
+          el.setAttribute("style", style);
         }
       }
     }
+  }
+
+  async #downloadGraph(): Promise<void> {
+    const stage = this.container.querySelector<HTMLElement>(".pgv-graph-stage");
+    if (!stage || !this.#layout || !this.#graph) return;
+
+    const downloadBtn = this.container.querySelector<HTMLButtonElement>(".pgv-download-action-btn");
+    const dropdownBtn = this.container.querySelector<HTMLButtonElement>(".pgv-download-dropdown-btn");
+    let originalBtnChildren: Element[] = [];
+    let originalDownloadTitle = "";
+    let originalDropdownTitle = "";
+
+    if (downloadBtn && dropdownBtn) {
+      originalBtnChildren = Array.from(downloadBtn.children);
+      originalDownloadTitle = downloadBtn.title;
+      originalDropdownTitle = dropdownBtn.title;
+
+      downloadBtn.setAttribute("aria-disabled", "true");
+      dropdownBtn.setAttribute("aria-disabled", "true");
+
+      downloadBtn.title = "Downloading graph...";
+      downloadBtn.setAttribute("aria-label", downloadBtn.title);
+      dropdownBtn.title = "Download in progress";
+      dropdownBtn.setAttribute("aria-label", dropdownBtn.title);
+
+      const formatLabels: Record<string, string> = { svg: " SVG", png: " PNG", jpeg: "JPEG", json: "JSON" };
+      downloadBtn.replaceChildren(
+        createSvgElement("svg", {
+          "class": "pgv-spinner",
+          "aria-hidden": "true",
+          "viewBox": "0 0 24 24",
+          "width": "16",
+          "height": "16",
+          "fill": "none",
+          "stroke": "currentColor",
+          "stroke-width": "2.5",
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round"
+        }, [
+          createSvgElement("line", { "x1": "12", "y1": "2", "x2": "12", "y2": "6" }),
+          createSvgElement("line", { "x1": "12", "y1": "18", "x2": "12", "y2": "22" }),
+          createSvgElement("line", { "x1": "4.93", "y1": "4.93", "x2": "7.76", "y2": "7.76" }),
+          createSvgElement("line", { "x1": "16.24", "y1": "16.24", "x2": "19.07", "y2": "19.07" }),
+          createSvgElement("line", { "x1": "2", "y1": "12", "x2": "6", "y2": "12" }),
+          createSvgElement("line", { "x1": "18", "y1": "12", "x2": "22", "y2": "12" }),
+          createSvgElement("line", { "x1": "4.93", "y1": "19.07", "x2": "7.76", "y2": "16.24" }),
+          createSvgElement("line", { "x1": "16.24", "y1": "7.76", "x2": "19.07", "y2": "4.93" })
+        ])
+      );
+      const spinnerSpan = document.createElement("span");
+      spinnerSpan.textContent = formatLabels[this.#downloadFormat];
+      downloadBtn.appendChild(spinnerSpan);
+
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+
+    try {
+      const format = this.#downloadFormat;
+      const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+      const ext = format === "jpeg" ? "jpg" : format;
+      const filename = `graph-${timestamp}.${ext}`;
+      const mimeTypes: Record<ExportFormat, string> = {
+        svg: "image/svg+xml",
+        png: "image/png",
+        jpeg: "image/jpeg",
+        json: "application/json",
+      };
+      const mimeType = mimeTypes[format];
+
+      if (format === "json") {
+        const data = this.exportJson();
+        if (this.#options.onExport) {
+          await this.#options.onExport({ format, filename, mimeType, data });
+          return;
+        }
+        const blob = new Blob([data], { type: mimeType });
+        const dataUrl = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.download = filename;
+        link.href = dataUrl;
+        link.click();
+        URL.revokeObjectURL(dataUrl);
+        return;
+      }
+
+      try {
+        const dataUrl = await this.exportImage(format);
+        if (this.#options.onExport) {
+          await this.#options.onExport({ format, filename, mimeType, data: dataUrl });
+          return;
+        }
+        const link = document.createElement("a");
+        link.download = filename;
+        link.href = dataUrl;
+        link.click();
+      } catch (error) {
+        console.error("Failed to download graph image:", error);
+      }
     } finally {
       if (downloadBtn && dropdownBtn) {
         downloadBtn.replaceChildren(...originalBtnChildren);
@@ -3192,6 +3689,43 @@ export class GraphView {
       handleInteraction(event.target as HTMLElement, event);
     }, { signal });
 
+    element.addEventListener("dblclick", (event) => {
+      const target = event.target as HTMLElement;
+      if (target.closest(".pgv-node-collapse-toggle")) {
+        return;
+      }
+      const nodeElement = target.closest<HTMLElement>(".pgv-graph-node, .pgv-compound-node");
+      if (nodeElement && nodeElement.dataset.nodeId) {
+        this.#options.onNodeDoubleClick?.(nodeElement.dataset.nodeId, event);
+        return;
+      }
+      const edgeElement = target.closest<HTMLElement>(".pgv-graph-edge");
+      if (edgeElement && edgeElement.dataset.edgeId) {
+        this.#options.onEdgeDoubleClick?.(edgeElement.dataset.edgeId, event);
+      }
+    }, { signal });
+
+    element.addEventListener("contextmenu", (event) => {
+      if (!this.#options.onContextMenu) {
+        return;
+      }
+      const target = event.target as HTMLElement;
+      const nodeElement = target.closest<HTMLElement>(".pgv-graph-node, .pgv-compound-node");
+      if (nodeElement && nodeElement.dataset.nodeId) {
+        this.#options.onContextMenu({ type: "node", id: nodeElement.dataset.nodeId }, event);
+        return;
+      }
+      const edgeElement = target.closest<HTMLElement>(".pgv-graph-edge");
+      if (edgeElement && edgeElement.dataset.edgeId) {
+        this.#options.onContextMenu({ type: "edge", id: edgeElement.dataset.edgeId }, event);
+        return;
+      }
+      if (target.closest(".pgv-controls, .pgv-search-bar, .pgv-smart-view-panel")) {
+        return;
+      }
+      this.#options.onContextMenu({ type: "canvas" }, event);
+    }, { signal });
+
     element.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         const target = event.target as HTMLElement;
@@ -3229,6 +3763,45 @@ export class GraphView {
         }
       }
     }, { capture: true, signal });
+  }
+
+  #setupViewportResizeObserver(): void {
+    this.#viewportResizeObserver?.disconnect();
+    this.#viewportResizeObserver = null;
+
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    const initialRect = this.container.getBoundingClientRect();
+    this.#lastContainerSize = {
+      width: initialRect.width,
+      height: initialRect.height,
+    };
+
+    this.#viewportResizeObserver = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      const rect = entry?.contentRect ?? this.container.getBoundingClientRect();
+      const width = rect.width;
+      const height = rect.height;
+
+      if (width === this.#lastContainerSize.width && height === this.#lastContainerSize.height) {
+        return;
+      }
+
+      const wasZero = this.#lastContainerSize.width === 0 || this.#lastContainerSize.height === 0;
+      this.#lastContainerSize = { width, height };
+
+      if (wasZero && width > 0 && height > 0 && this.#options.usePanZoom && this.#layout) {
+        this.#reset();
+      } else if (this.#minimapOpen) {
+        this.#updateMinimapViewport();
+      }
+
+      this.#options.onResize?.({ width, height });
+    });
+
+    this.#viewportResizeObserver.observe(this.container);
   }
 }
 
