@@ -38,5 +38,15 @@ export type {
 } from "./layout";
 export type { EdgeEndpointsResult } from "./layout";
 export { edgeEndpoints, verticalLayout } from "./layout";
-export type { GraphViewOptions, SelectionState, SmartTraversalState } from "./renderer";
+export type {
+  ExportFormat,
+  ExportResult,
+  GraphContextMenuTarget,
+  GraphViewControlsOptions,
+  GraphViewOptions,
+  GraphViewTheme,
+  SelectionState,
+  SmartTraversalState,
+  ViewportState,
+} from "./renderer";
 export { GraphView } from "./renderer";
