@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createGraphSnapshot, XCSG_SCHEMA } from "../../src/model";
 import { GraphView, tagToClassName } from "../../src/renderer";
@@ -156,13 +156,23 @@ describe("Renderer Safe-Sink XSS Defense", () => {
     }
   });
 
-  it("enforces the static safe-sink invariant: src/renderer.ts never uses HTML-parsing or code-eval sinks", () => {
-    const rendererSource = readFileSync(resolve(__dirname, "../../src/renderer.ts"), "utf8");
-    expect(rendererSource).not.toMatch(/\binnerHTML\b/);
-    expect(rendererSource).not.toMatch(/\bouterHTML\b/);
-    expect(rendererSource).not.toMatch(/\binsertAdjacentHTML\b/);
-    expect(rendererSource).not.toMatch(/\bdocument\.write\b/);
-    expect(rendererSource).not.toMatch(/\beval\s*\(/);
-    expect(rendererSource).not.toMatch(/\bnew\s+Function\b/);
+  it("enforces the static safe-sink invariant: renderer modules never use HTML-parsing or code-eval sinks", () => {
+    const rendererFiles = [
+      resolve(__dirname, "../../src/renderer.ts"),
+      ...readdirSync(resolve(__dirname, "../../src/renderer"))
+        .filter((f) => f.endsWith(".ts"))
+        .map((f) => resolve(__dirname, "../../src/renderer", f)),
+    ];
+    expect(rendererFiles.length).toBeGreaterThan(1);
+
+    for (const filePath of rendererFiles) {
+      const source = readFileSync(filePath, "utf8");
+      expect(source, `${filePath} must not use innerHTML`).not.toMatch(/\binnerHTML\b/);
+      expect(source, `${filePath} must not use outerHTML`).not.toMatch(/\bouterHTML\b/);
+      expect(source, `${filePath} must not use insertAdjacentHTML`).not.toMatch(/\binsertAdjacentHTML\b/);
+      expect(source, `${filePath} must not use document.write`).not.toMatch(/\bdocument\.write\b/);
+      expect(source, `${filePath} must not use eval`).not.toMatch(/\beval\s*\(/);
+      expect(source, `${filePath} must not use new Function`).not.toMatch(/\bnew\s+Function\b/);
+    }
   });
 });
