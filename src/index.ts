@@ -14,12 +14,16 @@ export type {
   GraphSchemaJson,
   GraphSnapshot,
   GraphSnapshotJson,
+  SupportedSchemaVersion,
 } from "./model";
 export type {
   GraphDiff,
   GraphDiffJson,
 } from "./model";
 export {
+  CURRENT_SCHEMA_VERSION,
+  XCSG_SCHEMA,
+  mergeSchemas,
   GraphModelError,
   createGraphSnapshot,
   graphSnapshotToJson,

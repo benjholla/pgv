@@ -54,6 +54,21 @@ assert.equal(typeof indexMod.createGraphSnapshot, "function");
 assert.equal(typeof indexMod.verticalLayout, "function");
 assert.equal(typeof indexMod.GraphView, "function");
 assert.equal(typeof indexMod.serializeJsonForHtml, "function");
+assert.equal(indexMod.CURRENT_SCHEMA_VERSION, 1);
+assert.deepEqual(indexMod.XCSG_SCHEMA.containment, ["XCSG.Contains"]);
+assert.equal(typeof indexMod.mergeSchemas, "function");
+
+// 4b. Verify published JSON Schemas & XCSG JSON preset parse cleanly and match exports
+for (const schemaFile of [
+  "schemas/graph-snapshot.schema.json",
+  "schemas/graph-diff.schema.json",
+  "schemas/graph-schema.schema.json",
+]) {
+  const parsed = JSON.parse(readFileSync(resolve(repoRoot, schemaFile), "utf8"));
+  assert.equal(parsed.$schema, "https://json-schema.org/draft/2020-12/schema", `${schemaFile} must use Draft 2020-12`);
+}
+const xcsgPresetJson = JSON.parse(readFileSync(resolve(repoRoot, "schemas/presets/xcsg.json"), "utf8"));
+assert.deepEqual(xcsgPresetJson, indexMod.XCSG_SCHEMA);
 
 // 5. Verify standalone IIFE bundle is self-contained (inlines CSS + html-to-image) and works in a browser DOM & ShadowRoot
 const bundlePath = resolve(repoRoot, "dist/standalone/pgv-bundle.js");
@@ -73,6 +88,8 @@ assert.equal(typeof pgv.createGraphSnapshot, "function");
 assert.equal(typeof pgv.verticalLayout, "function");
 assert.equal(typeof pgv.GraphView, "function");
 assert.equal(typeof pgv.injectStyles, "function");
+assert.equal(pgv.CURRENT_SCHEMA_VERSION, 1);
+assert.deepEqual(Array.from(pgv.XCSG_SCHEMA.containment), ["XCSG.Contains"]);
 assert.ok(typeof pgv.PGV_STYLE_CSS === "string" && pgv.PGV_STYLE_CSS.includes(".pgv-graph-view"));
 
 // Auto-injected once into document.head
@@ -92,15 +109,17 @@ pgv.injectStyles(shadow);
 pgv.injectStyles(shadow);
 assert.equal(shadow.querySelectorAll("style[data-pgv-styles]").length, 1, "injectStyles(shadowRoot) must be idempotent");
 
-// Render a graph using the standalone bundle
+// Render a graph using the standalone bundle with XCSG_SCHEMA preset
 const container = dom.window.document.getElementById("app");
 const snap = pgv.createGraphSnapshot({
-  nodes: [{ id: "n1" }, { id: "n2" }],
+  schemaVersion: 1,
+  nodes: [{ id: "n1", attributes: { "XCSG.name": "Entry" } }, { id: "n2" }],
   edges: [{ id: "e1", source: "n1", target: "n2" }],
 });
-const view = new pgv.GraphView(container, {});
+const view = new pgv.GraphView(container, pgv.XCSG_SCHEMA);
 view.setGraph(snap);
 assert.equal(container.querySelectorAll(".pgv-graph-node").length, 2);
+assert.equal(container.querySelector('.pgv-graph-node[data-node-id="n1"] .pgv-node-title')?.textContent, "Entry");
 view.destroy();
 
-console.log("All package export, Node.js ESM, and standalone IIFE bundle checks passed.");
+console.log("All package export, Node.js ESM, JSON Schema, and standalone IIFE bundle checks passed.");

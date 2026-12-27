@@ -653,7 +653,8 @@ describe('GraphView', () => {
           { id: "e2", source: "parent", target: "child2", tags: ["contains"] }
         ],
         schema: {
-          containment: ["contains"]
+          containment: ["contains"],
+          nodeTitleAttributes: ["XCSG.name"]
         }
       });
 

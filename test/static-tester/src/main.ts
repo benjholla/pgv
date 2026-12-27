@@ -1,6 +1,8 @@
 import {
   type GraphSchema,
   type GraphDiffJson,
+  XCSG_SCHEMA,
+  mergeSchemas,
   createGraphSnapshot,
   applyGraphDiff,
   type GraphDiff,
@@ -13,7 +15,7 @@ import "../../../src/style.css";
 const graphElement = document.getElementById("graph") as HTMLElement;
 
 let currentGraph: GraphSnapshot | null = null;
-let currentSchema: GraphSchema = {};
+let currentSchema: GraphSchema = XCSG_SCHEMA;
 let graphView: GraphView | null = null;
 
 const layoutOptions = {
@@ -44,7 +46,7 @@ function updateGraph(): void {
 // Expose a way for e2e tests to inject a new graph directly
 (window as unknown as { __setTestGraph: (json: GraphSnapshotJson) => void }).__setTestGraph = (json: GraphSnapshotJson) => {
   currentGraph = createGraphSnapshot(json);
-  currentSchema = json.schema || {};
+  currentSchema = mergeSchemas(XCSG_SCHEMA, json.schema);
   updateGraph();
 };
 
@@ -64,7 +66,7 @@ async function loadDefaultGraph() {
     if (graphRes.ok) {
       const json = await graphRes.json();
       currentGraph = createGraphSnapshot(json);
-      currentSchema = json.schema || {};
+      currentSchema = mergeSchemas(XCSG_SCHEMA, json.schema);
       updateGraph();
     }
   } catch (e) {

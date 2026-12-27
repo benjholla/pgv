@@ -1,0 +1,10 @@
+{
+  "containment": [
+    "XCSG.Contains"
+  ],
+  "nodeTitleAttributes": [
+    "XCSG.name",
+    "label",
+    "name"
+  ]
+}

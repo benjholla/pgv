@@ -5,7 +5,7 @@
  */
 
 import { edgeEndpoints, getHiddenNodes, verticalLayout, type LayoutSnapshot, type Point, type VerticalLayoutOptions } from "./layout";
-import { isContainmentEdge, traverseDfs, type AttributeValue, type GraphEdge, type GraphNode, type GraphSchema, type GraphSnapshot } from "./model";
+import { CURRENT_SCHEMA_VERSION, isContainmentEdge, mergeSchemas, traverseDfs, type AttributeValue, type GraphEdge, type GraphNode, type GraphSchema, type GraphSnapshot } from "./model";
 import { toSvg, toPng, toJpeg } from "html-to-image";
 
 let markerIdSequence = 0;
@@ -120,6 +120,13 @@ export interface GraphViewOptions {
    * A function returning custom DOM content or a string for a given node.
    */
   readonly nodeContent?: (node: GraphNode) => HTMLElement | string;
+
+  /**
+   * A function returning the human-readable display title for a node.
+   * Takes precedence over `schema.nodeTitleAttributes` and the default attribute
+   * fallback (`label`, `name`, then `node.id`).
+   */
+  readonly nodeTitle?: (node: GraphNode) => string;
 
   /**
    * A function returning a custom string label for a given edge, or null to hide it.
@@ -432,7 +439,7 @@ export class GraphView {
    * @param schema Graph schema defining structural presentation semantics (e.g., containment edge tags).
    * @param options Optional configuration overrides to customize layout, behavior, and styling.
    */
-  constructor(container: HTMLElement, schema: GraphSchema, options: GraphViewOptions = {}) {
+  constructor(container: HTMLElement, schema: GraphSchema = {}, options: GraphViewOptions = {}) {
     this.container = container;
     this.#schema = schema;
     this.#options = options;
@@ -445,6 +452,23 @@ export class GraphView {
       this.#controlsCollapsed = options.controlsCollapsed;
     }
     this.#setupThemeListener();
+  }
+
+  #effectiveSchema(graph: GraphSnapshot | null = this.#graph): GraphSchema {
+    return mergeSchemas(graph?.schema, this.#schema);
+  }
+
+  #computeLayout(graph: GraphSnapshot): LayoutSnapshot {
+    const schema = this.#effectiveSchema(graph);
+    return verticalLayout(
+      graph,
+      {
+        ...this.#options.layoutOptions,
+        collapsedNodes: this.#collapsedNodes,
+        containmentTags: new Set(schema.containment || []),
+      },
+      schema
+    );
   }
 
   /**
@@ -473,8 +497,7 @@ export class GraphView {
       this.#controlsCollapsed = options.controlsCollapsed;
     }
     this.#setupThemeListener();
-    this.#layout =
-      this.#options.layout ?? verticalLayout(graph, { ...this.#options.layoutOptions, collapsedNodes: this.#collapsedNodes, containmentTags: new Set(this.#schema.containment || []) }, this.#schema);
+    this.#layout = this.#options.layout ?? this.#computeLayout(graph);
 
     const isInitialRender = this.#firstRender;
     this.#render();
@@ -524,7 +547,7 @@ export class GraphView {
       (options.layoutOptions !== undefined && options.layoutOptions !== oldLayoutOptions || options.collapsedNodes !== undefined) &&
       this.#graph
     ) {
-      this.#layout = verticalLayout(this.#graph, { ...this.#options.layoutOptions, collapsedNodes: this.#collapsedNodes, containmentTags: new Set(this.#schema.containment || []) }, this.#schema);
+      this.#layout = this.#computeLayout(this.#graph);
     }
     this.#updateClearSelectionButton();
     this.#render();
@@ -585,15 +608,7 @@ export class GraphView {
   setCollapsedNodes(nodeIds: Iterable<string>): void {
     this.#collapsedNodes = new Set(nodeIds);
     if (this.#graph) {
-      this.#layout = verticalLayout(
-        this.#graph,
-        {
-          ...this.#options.layoutOptions,
-          collapsedNodes: this.#collapsedNodes,
-          containmentTags: new Set(this.#schema.containment || []),
-        },
-        this.#schema
-      );
+      this.#layout = this.#computeLayout(this.#graph);
       this.#render(true);
     }
   }
@@ -813,7 +828,7 @@ export class GraphView {
     if (this.#historyIndex === this.#history.length - 2) { // It was at the tip before pushing
       this.#historyIndex = this.#history.length - 1;
       this.#graph = applyGraphDiff(this.#graph, diff);
-      this.#layout = verticalLayout(this.#graph, { ...this.#options.layoutOptions, collapsedNodes: this.#collapsedNodes, containmentTags: new Set(this.#schema.containment || []) }, this.#schema);
+      this.#layout = this.#computeLayout(this.#graph);
       this.#options.onGraphChange?.(this.#graph);
       this.#render(true);
     } else {
@@ -1071,7 +1086,7 @@ export class GraphView {
     }
 
     this.#graph = current;
-    this.#layout = verticalLayout(this.#graph, { ...this.#options.layoutOptions, collapsedNodes: this.#collapsedNodes, containmentTags: new Set(this.#schema.containment || []) }, this.#schema);
+    this.#layout = this.#computeLayout(this.#graph);
     this.#options.onGraphChange?.(this.#graph);
     this.#render(true);
   }
@@ -1118,7 +1133,7 @@ export class GraphView {
       }
 
       this.#options.onCollapseChange?.(new Set(this.#collapsedNodes));
-      this.#layout = verticalLayout(this.#graph, { ...this.#options.layoutOptions, collapsedNodes: this.#collapsedNodes, containmentTags: new Set(this.#schema.containment || []) }, this.#schema);
+      this.#layout = this.#computeLayout(this.#graph);
       this.#render(true);
     }
   }
@@ -1283,11 +1298,12 @@ export class GraphView {
     // We append nodes first then edges in the DOM to ensure natural
     // keyboard tabbing order (nodes then edges) while keeping z-index
     // responsible for visual stacking.
-    const renderedNodes = renderNodes(graph, layout, this.#options, this.#collapsedNodes, this.#schema, (id) => this.#toggleNodeCollapse(id), this.#instanceId);
+    const effectiveSchema = this.#effectiveSchema(graph);
+    const renderedNodes = renderNodes(graph, layout, this.#options, this.#collapsedNodes, effectiveSchema, (id) => this.#toggleNodeCollapse(id), this.#instanceId);
     for (const node of renderedNodes) {
       if (node) stage.appendChild(node);
     }
-    stage.appendChild(renderEdges(graph, layout, this.#options, this.#schema, this.#collapsedNodes));
+    stage.appendChild(renderEdges(graph, layout, this.#options, effectiveSchema, this.#collapsedNodes));
 
     if (this.#options.usePanZoom || this.#options.useThemeToggle || (this.#options.maxHistory && this.#options.maxHistory > 0)) {
       const viewport = document.createElement("div");
@@ -3079,7 +3095,8 @@ export class GraphView {
     // Determine hidden nodes based on collapsed parents
     const hiddenNodes = getHiddenNodes(this.#collapsedNodes, (nodeId) => layout.hierarchy?.get(nodeId)?.children);
 
-    const containmentSet = this.#schema.containment && this.#schema.containment.length > 0 ? new Set(this.#schema.containment) : null;
+    const effectiveSchema = this.#effectiveSchema();
+    const containmentSet = effectiveSchema.containment && effectiveSchema.containment.length > 0 ? new Set(effectiveSchema.containment) : null;
 
     // Draw nodes - Ensure parents are rendered before their children
     const renderOrder: string[] = [];
@@ -3176,7 +3193,10 @@ export class GraphView {
     if (!this.#graph) {
       throw new Error("Cannot export JSON from an empty graph view.");
     }
-    const json: Record<string, unknown> = { ...graphSnapshotToJson(this.#graph) };
+    const json: Record<string, unknown> = {
+      schemaVersion: this.#graph.schemaVersion ?? CURRENT_SCHEMA_VERSION,
+      ...graphSnapshotToJson(this.#graph),
+    };
     if (this.#options.selection) {
       json.selection = {
         nodes: Array.from(this.#options.selection.nodes),
@@ -4166,7 +4186,7 @@ function renderNodes(
     element.setAttribute("role", "button");
     element.setAttribute("aria-pressed", options.selection?.nodes.has(node.id) ? "true" : "false");
 
-    const nodeTitle = getNodeTitle(node);
+    const nodeTitle = getNodeTitle(node, schema, options);
     element.setAttribute("aria-label", `Node ${nodeTitle}`);
     element.title = nodeTitle;
 
@@ -4190,7 +4210,7 @@ function renderNodes(
 
        const title = document.createElement("div");
        title.className = "pgv-node-title";
-       title.textContent = getNodeTitle(node);
+       title.textContent = nodeTitle;
        title.title = title.textContent;
 
        const toggleBtn = document.createElement("button");
@@ -4222,7 +4242,7 @@ function renderNodes(
 
       const title = document.createElement("div");
       title.className = "pgv-node-title";
-      title.textContent = getNodeTitle(node);
+      title.textContent = nodeTitle;
       title.title = title.textContent;
 
       if (isCompound) {
@@ -4257,7 +4277,7 @@ function renderNodes(
       header.append(title, toggleBtn);
       element.appendChild(header);
     } else {
-      const content = options.nodeContent?.(node) ?? defaultNodeContent(node);
+      const content = options.nodeContent?.(node) ?? defaultNodeContent(node, nodeTitle);
 
       if (typeof content === "string") {
         element.textContent = content;
@@ -4296,14 +4316,14 @@ function renderNodes(
   return nodes;
 }
 
-function defaultNodeContent(node: GraphNode): HTMLElement {
+function defaultNodeContent(node: GraphNode, resolvedTitle: string): HTMLElement {
   const content = document.createElement("div");
   const title = document.createElement("div");
   const id = document.createElement("div");
 
   content.className = "pgv-node-content";
   title.className = "pgv-node-title";
-  title.textContent = getNodeTitle(node);
+  title.textContent = resolvedTitle;
   title.title = title.textContent;
   id.className = "pgv-node-id";
   id.textContent = node.id;
@@ -4369,12 +4389,37 @@ function attributeToText(value: AttributeValue): string {
   return String(value);
 }
 
+const DEFAULT_NODE_TITLE_ATTRIBUTES = ["label", "name"] as const;
 
 /**
- * Returns the human-readable display title for a node.
- * Falls back to the node's internal ID if no XCSG.name is provided.
+ * Resolves the human-readable display title for a node.
+ *
+ * Resolution order:
+ * 1. `options.nodeTitle(node)` if provided.
+ * 2. First non-empty string attribute matching `schema.nodeTitleAttributes` (or `["label", "name"]` if omitted).
+ * 3. `node.id`.
+ *
  * @internal
  */
-export function getNodeTitle(node: GraphNode): string {
-  return typeof node.attributes["XCSG.name"] === "string" ? node.attributes["XCSG.name"] : node.id;
+export function getNodeTitle(
+  node: GraphNode,
+  schema?: GraphSchema,
+  options?: Pick<GraphViewOptions, "nodeTitle">
+): string {
+  if (options?.nodeTitle) {
+    const customTitle = options.nodeTitle(node);
+    if (customTitle.length > 0) {
+      return customTitle;
+    }
+  }
+
+  const titleAttrs = schema?.nodeTitleAttributes ?? DEFAULT_NODE_TITLE_ATTRIBUTES;
+  for (let i = 0; i < titleAttrs.length; i++) {
+    const candidate = node.attributes[titleAttrs[i]];
+    if (typeof candidate === "string" && candidate.length > 0) {
+      return candidate;
+    }
+  }
+
+  return node.id;
 }

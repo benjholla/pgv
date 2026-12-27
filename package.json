@@ -8,6 +8,7 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
+    "schemas",
     "README.md",
     "LICENSE"
   ],
@@ -29,7 +30,11 @@
       "import": "./dist/renderer.js"
     },
     "./style.css": "./dist/style.css",
-    "./standalone": "./dist/standalone/pgv-bundle.js"
+    "./standalone": "./dist/standalone/pgv-bundle.js",
+    "./schemas/graph-snapshot.schema.json": "./schemas/graph-snapshot.schema.json",
+    "./schemas/graph-diff.schema.json": "./schemas/graph-diff.schema.json",
+    "./schemas/graph-schema.schema.json": "./schemas/graph-schema.schema.json",
+    "./schemas/presets/xcsg.json": "./schemas/presets/xcsg.json"
   },
   "sideEffects": [
     "./src/style.css",

@@ -102,16 +102,31 @@ export interface GraphEdge {
 }
 
 /**
- * Represents an immutable, basic graph structure consisting of nodes and edges.
- *
- * This interface serves as the foundational mathematical representation of the graph,
- * disconnected from any specific versioning or rendering state.
+ * The current wire-format schema version for serialized `GraphSnapshotJson` and `GraphDiffJson` payloads.
+ */
+export const CURRENT_SCHEMA_VERSION = 1 as const;
+
+/**
+ * Supported wire-format schema versions accepted by `createGraphSnapshot` and `createGraphDiff`.
+ */
+export type SupportedSchemaVersion = typeof CURRENT_SCHEMA_VERSION;
+
+/**
+ * Represents domain presentation semantics for a graph (such as containment edges
+ * and display-title attribute resolution), independent of layout or rendering state.
  */
 export interface GraphSchema {
   /**
    * Tags that should be treated as containment relationships.
    */
   readonly containment?: readonly string[];
+
+  /**
+   * Ordered list of node attribute keys to inspect when resolving a node's display title.
+   * The first attribute key whose value is a non-empty string is used; falls back to `node.id`.
+   * When omitted, the renderer checks `["label", "name"]` before falling back to `node.id`.
+   */
+  readonly nodeTitleAttributes?: readonly string[];
 }
 
 /**
@@ -122,6 +137,68 @@ export interface GraphSchemaJson {
    * Tags that should be treated as containment relationships.
    */
   readonly containment?: readonly string[];
+
+  /**
+   * Ordered list of node attribute keys to inspect when resolving a node's display title.
+   */
+  readonly nodeTitleAttributes?: readonly string[];
+}
+
+/**
+ * Built-in schema preset for Atlas / XCSG program-analysis graphs.
+ *
+ * Configures `XCSG.Contains` as the containment edge tag and `XCSG.name`
+ * (falling back to `label`, `name`, then `node.id`) as the node display title attribute.
+ *
+ * @example
+ * ```ts
+ * import { GraphView, XCSG_SCHEMA } from "@pgv/graph-core";
+ *
+ * const view = new GraphView(container, XCSG_SCHEMA, { usePanZoom: true });
+ * view.setGraph(snapshot);
+ * ```
+ */
+export const XCSG_SCHEMA: GraphSchema = Object.freeze({
+  containment: Object.freeze(["XCSG.Contains"]),
+  nodeTitleAttributes: Object.freeze(["XCSG.name", "label", "name"]),
+});
+
+/**
+ * Combines one or more {@link GraphSchema} objects from left to right into a frozen schema.
+ *
+ * - `containment` tags are combined into a deduplicated union preserving order.
+ * - `nodeTitleAttributes` uses the last defined list (allowing explicit overrides while
+ *   inheriting presets like {@link XCSG_SCHEMA} when omitted).
+ *
+ * @param schemas One or more optional schemas to merge.
+ * @returns A new frozen `GraphSchema`.
+ */
+export function mergeSchemas(...schemas: ReadonlyArray<GraphSchema | GraphSchemaJson | undefined>): GraphSchema {
+  const containmentSet = new Set<string>();
+  let hasContainment = false;
+  let nodeTitleAttributes: readonly string[] | undefined;
+
+  for (const schema of schemas) {
+    if (!schema) continue;
+    if (schema.containment !== undefined) {
+      hasContainment = true;
+      for (const tag of schema.containment) {
+        containmentSet.add(tag);
+      }
+    }
+    if (schema.nodeTitleAttributes !== undefined) {
+      nodeTitleAttributes = Object.freeze([...schema.nodeTitleAttributes]);
+    }
+  }
+
+  const merged: { containment?: readonly string[]; nodeTitleAttributes?: readonly string[] } = {};
+  if (hasContainment) {
+    merged.containment = Object.freeze(Array.from(containmentSet));
+  }
+  if (nodeTitleAttributes !== undefined) {
+    merged.nodeTitleAttributes = nodeTitleAttributes;
+  }
+  return Object.freeze(merged);
 }
 
 /**
@@ -134,6 +211,11 @@ export interface GraphSchemaJson {
  * as it ensures the data cannot be mutated out-from-under the view state.
  */
 export interface GraphSnapshot {
+  /**
+   * Optional wire-format schema version when provided by the producer.
+   */
+  readonly schemaVersion?: SupportedSchemaVersion;
+
   /**
    * A read-only map of all nodes in the graph, keyed by their unique IDs.
    */
@@ -204,6 +286,12 @@ export interface GraphEdgeJson {
  */
 export interface GraphSnapshotJson {
   /**
+   * Optional wire-format version (`1` for the current schema).
+   * Omitted payloads are treated as version `1` for backwards compatibility.
+   */
+  readonly schemaVersion?: SupportedSchemaVersion;
+
+  /**
    * Optional schema definition for the graph.
    */
   readonly schema?: GraphSchemaJson;
@@ -232,6 +320,11 @@ export interface GraphSnapshotJson {
  */
 export interface GraphDiff {
   /**
+   * Optional wire-format schema version when provided by the producer.
+   */
+  readonly schemaVersion?: SupportedSchemaVersion;
+
+  /**
    * The list of new nodes to insert into the graph.
    */
   readonly addedNodes: readonly GraphNode[];
@@ -257,6 +350,12 @@ export interface GraphDiff {
  * A JSON-serializable representation of a `GraphDiff`.
  */
 export interface GraphDiffJson {
+  /**
+   * Optional wire-format version (`1` for the current schema).
+   * Omitted payloads are treated as version `1` for backwards compatibility.
+   */
+  readonly schemaVersion?: SupportedSchemaVersion;
+
   /**
    * The list of new nodes to insert.
    */
@@ -402,11 +501,51 @@ function buildItemMap<T, U extends { id: string }>(
   return map;
 }
 
+function validateSchemaVersion(version: unknown): SupportedSchemaVersion | undefined {
+  if (version === undefined) {
+    return undefined;
+  }
+  if (version !== CURRENT_SCHEMA_VERSION) {
+    throw new GraphModelError(
+      `Unsupported schemaVersion ${JSON.stringify(version)}. Supported version: ${CURRENT_SCHEMA_VERSION}.`
+    );
+  }
+  return version;
+}
+
+function normalizeSchema(schema: GraphSchema | GraphSchemaJson): GraphSchema {
+  const normalized: { containment?: readonly string[]; nodeTitleAttributes?: readonly string[] } = {};
+  if (schema.containment !== undefined) {
+    if (!Array.isArray(schema.containment)) {
+      throw new GraphModelError("schema.containment must be an array of non-empty strings.");
+    }
+    const containment: string[] = [];
+    for (let i = 0; i < schema.containment.length; i++) {
+      assertNonEmptyString(schema.containment[i], `schema.containment[${i}]`);
+      containment.push(schema.containment[i]);
+    }
+    normalized.containment = Object.freeze(containment);
+  }
+  if (schema.nodeTitleAttributes !== undefined) {
+    if (!Array.isArray(schema.nodeTitleAttributes)) {
+      throw new GraphModelError("schema.nodeTitleAttributes must be an array of non-empty strings.");
+    }
+    const attrs: string[] = [];
+    for (let i = 0; i < schema.nodeTitleAttributes.length; i++) {
+      assertNonEmptyString(schema.nodeTitleAttributes[i], `schema.nodeTitleAttributes[${i}]`);
+      attrs.push(schema.nodeTitleAttributes[i]);
+    }
+    normalized.nodeTitleAttributes = Object.freeze(attrs);
+  }
+  return Object.freeze(normalized);
+}
+
 /**
  * Creates an immutable {@link GraphSnapshot} from a JSON representation.
  *
  * This function validates the structural invariants of the graph before returning
  * the snapshot. Specifically, it ensures that:
+ * - Any provided `schemaVersion` matches {@link CURRENT_SCHEMA_VERSION}.
  * - All edge endpoints (source and target) reference valid nodes in the graph.
  * - Any specified containment hierarchies (defined in the schema) are strictly acyclic.
  *
@@ -415,17 +554,27 @@ function buildItemMap<T, U extends { id: string }>(
  * @throws {@link GraphModelError} if validation fails.
  */
 export function createGraphSnapshot(input: GraphSnapshotJson): GraphSnapshot {
+  const schemaVersion = validateSchemaVersion(input.schemaVersion);
+  const schema = input.schema ? normalizeSchema(input.schema) : undefined;
   const nodes = buildItemMap(input.nodes, normalizeNode, "node");
   const edges = buildItemMap(input.edges, normalizeEdge, "edge");
 
-  validateStructuralInvariants(nodes, edges.values(), input.schema);
+  validateStructuralInvariants(nodes, edges.values(), schema);
 
-  const base: any = {
+  const base: {
+    schemaVersion?: SupportedSchemaVersion;
+    nodes: Map<string, GraphNode>;
+    edges: Map<string, GraphEdge>;
+    schema?: GraphSchema;
+  } = {
     nodes,
     edges,
   };
-  if (input.schema) {
-    base.schema = Object.freeze({ ...input.schema });
+  if (schemaVersion !== undefined) {
+    base.schemaVersion = schemaVersion;
+  }
+  if (schema) {
+    base.schema = schema;
   }
 
   return Object.freeze(base as GraphSnapshot);
@@ -439,10 +588,24 @@ export function createGraphSnapshot(input: GraphSnapshotJson): GraphSnapshot {
  * @returns A plain `GraphSnapshotJson` object.
  */
 export function graphSnapshotToJson(snapshot: GraphSnapshot): GraphSnapshotJson {
-  const result: any = {
-  };
+  const result: {
+    schemaVersion?: SupportedSchemaVersion;
+    schema?: GraphSchemaJson;
+    nodes?: GraphNodeJson[];
+    edges?: GraphEdgeJson[];
+  } = {};
+  if (snapshot.schemaVersion !== undefined) {
+    result.schemaVersion = snapshot.schemaVersion;
+  }
   if (snapshot.schema) {
-    result.schema = { ...snapshot.schema };
+    const schemaJson: { containment?: readonly string[]; nodeTitleAttributes?: readonly string[] } = {};
+    if (snapshot.schema.containment !== undefined) {
+      schemaJson.containment = [...snapshot.schema.containment];
+    }
+    if (snapshot.schema.nodeTitleAttributes !== undefined) {
+      schemaJson.nodeTitleAttributes = [...snapshot.schema.nodeTitleAttributes];
+    }
+    result.schema = schemaJson;
   }
 
   // PERF(Bolt): Avoid intermediate arrays and closures generated by Array.from
@@ -536,20 +699,32 @@ function parseRemovedItems(
  *
  * @param input - The JSON representation of the graph diff.
  * @returns An immutable graph diff containing additions and removals.
- * @throws {@link GraphModelError} if duplicate IDs are encountered within the added items.
+ * @throws {@link GraphModelError} if duplicate IDs or unsupported `schemaVersion` are encountered.
  */
 export function createGraphDiff(input: GraphDiffJson): GraphDiff {
+  const schemaVersion = validateSchemaVersion(input.schemaVersion);
   const addedNodes = parseAddedItems(input.addedNodes, normalizeNode, "node");
   const addedEdges = parseAddedItems(input.addedEdges, normalizeEdge, "edge");
   const removedNodes = parseRemovedItems(input.removedNodes, "node");
   const removedEdges = parseRemovedItems(input.removedEdges, "edge");
 
-  return Object.freeze({
+  const base: {
+    schemaVersion?: SupportedSchemaVersion;
+    addedNodes: readonly GraphNode[];
+    addedEdges: readonly GraphEdge[];
+    removedNodes: readonly string[];
+    removedEdges: readonly string[];
+  } = {
     addedNodes: Object.freeze(addedNodes),
     addedEdges: Object.freeze(addedEdges),
     removedNodes: Object.freeze(removedNodes),
     removedEdges: Object.freeze(removedEdges),
-  });
+  };
+  if (schemaVersion !== undefined) {
+    base.schemaVersion = schemaVersion;
+  }
+
+  return Object.freeze(base);
 }
 
 /**
@@ -574,12 +749,23 @@ export function graphDiffToJson(diff: GraphDiff): GraphDiffJson {
   addedNodes.sort((a, b) => a.id.localeCompare(b.id));
   addedEdges.sort((a, b) => a.id.localeCompare(b.id));
 
-  return {
+  const result: {
+    schemaVersion?: SupportedSchemaVersion;
+    addedNodes: GraphNodeJson[];
+    addedEdges: GraphEdgeJson[];
+    removedNodes: string[];
+    removedEdges: string[];
+  } = {
     addedNodes,
     addedEdges,
     removedNodes: [...diff.removedNodes].sort((a, b) => a.localeCompare(b)),
     removedEdges: [...diff.removedEdges].sort((a, b) => a.localeCompare(b)),
   };
+  if (diff.schemaVersion !== undefined) {
+    result.schemaVersion = diff.schemaVersion;
+  }
+
+  return result;
 }
 
 function nodeToJson(node: GraphNode): GraphNodeJson {
@@ -655,12 +841,20 @@ export function applyGraphDiff(
   // not just the newly added elements. This ensures removals didn't orphan anything.
   validateStructuralInvariants(nodes, edges.values(), snapshot.schema);
 
-  const base: any = {
+  const base: {
+    schemaVersion?: SupportedSchemaVersion;
+    nodes: Map<string, GraphNode>;
+    edges: Map<string, GraphEdge>;
+    schema?: GraphSchema;
+  } = {
     nodes,
     edges,
   };
+  if (snapshot.schemaVersion !== undefined) {
+    base.schemaVersion = snapshot.schemaVersion;
+  }
   if (snapshot.schema) {
-    base.schema = Object.freeze({ ...snapshot.schema });
+    base.schema = normalizeSchema(snapshot.schema);
   }
 
   return Object.freeze(base as GraphSnapshot);
@@ -706,6 +900,7 @@ export function invertGraphDiff(base: GraphSnapshot, diff: GraphDiff): GraphDiff
   }
 
   return createGraphDiff({
+    ...(diff.schemaVersion !== undefined ? { schemaVersion: diff.schemaVersion } : {}),
     removedNodes,
     removedEdges,
     addedNodes,
@@ -786,7 +981,7 @@ function freezeAttributes(
         if (innerKey === "integer") {
           const intVal = (value as { integer: unknown }).integer;
           if (typeof intVal !== "number") {
-            throw new GraphModelError(`Attribute "${key}" has unsupported value type.`);
+            throw new GraphModelError(`Attribute "${key}" has unsupported value type for "integer" (expected a safe finite integer number).`);
           }
           if (!Number.isSafeInteger(intVal)) {
             throw new GraphModelError(`Attribute "${key}" integer value must be a safe finite integer.`);
@@ -795,7 +990,7 @@ function freezeAttributes(
         } else if (innerKey === "float") {
           const floatVal = (value as { float: unknown }).float;
           if (typeof floatVal !== "number") {
-            throw new GraphModelError(`Attribute "${key}" has unsupported value type.`);
+            throw new GraphModelError(`Attribute "${key}" has unsupported value type for "float" (expected a finite number).`);
           }
           if (!Number.isFinite(floatVal)) {
             throw new GraphModelError(`Attribute "${key}" float value must be a finite number.`);
@@ -804,19 +999,29 @@ function freezeAttributes(
         } else if (innerKey === "bytes") {
           const bytesVal = (value as { bytes: unknown }).bytes;
           if (typeof bytesVal !== "string") {
-            throw new GraphModelError(`Attribute "${key}" has unsupported value type.`);
+            throw new GraphModelError(`Attribute "${key}" has unsupported value type for "bytes" (expected a base64 string).`);
           }
           validatedAttributes[key] = Object.freeze({
             bytes: assertStringLength(bytesVal, `Attribute "${key}" bytes`),
           });
         } else {
-          throw new GraphModelError(`Attribute "${key}" has unsupported value type.`);
+          throw new GraphModelError(
+            `Attribute "${key}" has unsupported value type (unknown wrapper key "${innerKey}"). Expected string, boolean, { "integer": number }, { "float": number }, or { "bytes": string }.`
+          );
         }
       } else {
-        throw new GraphModelError(`Attribute "${key}" has unsupported value type.`);
+        throw new GraphModelError(
+          `Attribute "${key}" has unsupported value type. Expected string, boolean, { "integer": number }, { "float": number }, or { "bytes": string }.`
+        );
       }
+    } else if (typeof value === "number") {
+      throw new GraphModelError(
+        `Attribute "${key}" has unsupported value type (bare number). Wrap numbers as { "integer": <safe int> } or { "float": <number> }.`
+      );
     } else {
-      throw new GraphModelError(`Attribute "${key}" has unsupported value type.`);
+      throw new GraphModelError(
+        `Attribute "${key}" has unsupported value type. Expected string, boolean, { "integer": number }, { "float": number }, or { "bytes": string }.`
+      );
     }
   }
 

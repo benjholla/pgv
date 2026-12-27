@@ -196,15 +196,75 @@ examples/
 
 </details>
 
+## Wire Format, Schemas & Node Titles
+
+### Formal JSON Schemas (Draft 2020-12) & Versioning
+
+Serialized `GraphSnapshotJson` and `GraphDiffJson` payloads support an optional `schemaVersion` field (currently `CURRENT_SCHEMA_VERSION = 1`; omitted payloads default to version `1` for backwards compatibility). Self-contained Draft 2020-12 JSON Schemas are shipped with the package for MCP tool definitions, Python bindings, and backend validators:
+
+- `@pgv/graph-core/schemas/graph-snapshot.schema.json`
+- `@pgv/graph-core/schemas/graph-diff.schema.json`
+- `@pgv/graph-core/schemas/graph-schema.schema.json`
+- `@pgv/graph-core/schemas/presets/xcsg.json`
+
+### Tagged `AttributeValue` Format
+
+To preserve integer/float/binary precision unambiguously across Java, Python, TypeScript, and LLM JSON producers, node and edge `attributes` accept strings and booleans directly, while numbers and byte arrays **must** be wrapped in single-key objects:
+
+```json
+{
+  "label": "Entry",
+  "isLoop": true,
+  "line": { "integer": 42 },
+  "weight": { "float": 0.75 },
+  "digest": { "bytes": "AQID" }
+}
+```
+
+Bare JSON numbers (e.g. `"line": 42`) are rejected with a `GraphModelError`.
+
+### Domain-Agnostic Node Titles & Atlas / XCSG Preset
+
+Node titles are resolved in order: `options.nodeTitle(node)` → `schema.nodeTitleAttributes` → default `["label", "name"]` → `node.id`.
+
+For Atlas / XCSG exports (which store display names in `XCSG.name` and containment in `XCSG.Contains`), load the built-in `XCSG_SCHEMA` preset directly (or import `@pgv/graph-core/schemas/presets/xcsg.json` from Python/JSON tooling):
+
+```ts
+import { GraphView, XCSG_SCHEMA, mergeSchemas } from "@pgv/graph-core";
+
+// Direct Atlas / XCSG usage:
+const view = new GraphView(container, XCSG_SCHEMA, { usePanZoom: true });
+
+// Or extend XCSG_SCHEMA with a graph's own schema:
+const combined = mergeSchemas(XCSG_SCHEMA, snapshot.schema);
+```
+
+## Content Security Policy (CSP) for Webviews & MCP Apps
+
+When embedding `GraphView` inside a VS Code webview or sandboxed MCP App iframe, the following minimal CSP directives allow full rendering and image export (`html-to-image` renders SVG/PNG/JPEG via `data:`/`blob:` URLs and canvas):
+
+```text
+default-src 'none';
+script-src 'nonce-<NONCE>' <WEBVIEW_CSP_SOURCE>;
+style-src 'unsafe-inline' <WEBVIEW_CSP_SOURCE>;
+img-src 'self' data: blob: <WEBVIEW_CSP_SOURCE>;
+font-src 'self' data: <WEBVIEW_CSP_SOURCE>;
+```
+
+- **`img-src data: blob:`** is required for `exportImage("svg" | "png" | "jpeg")` and the UI download button.
+- **`style-src 'unsafe-inline'`** is required for dynamic element transforms (`translate(...) scale(...)`) and `injectStyles()`.
+- In restricted hosts where `<a download>` or `requestFullscreen()` are disallowed, pass `controls: { fullscreen: false }` and an `onExport` callback to bridge exports over `postMessage`.
+
 ## Package Notes
 
 The package is configured for ESM publishing with generated TypeScript declarations and clean subpath exports:
 
 - `@pgv/graph-core` — Full browser/bundler barrel (`model`, `layout`, `renderer`).
-- `@pgv/graph-core/model` — Pure, DOM-free immutable graph model, diff engine, and `serializeJsonForHtml` (safe for Node.js, MCP servers, and workers).
+- `@pgv/graph-core/model` — Pure, DOM-free immutable graph model, diff engine, `CURRENT_SCHEMA_VERSION`, `XCSG_SCHEMA`, `mergeSchemas`, and `serializeJsonForHtml` (safe for Node.js, MCP servers, and workers).
 - `@pgv/graph-core/layout` — Pure, DOM-free vertical layout and orthogonal edge routing.
 - `@pgv/graph-core/renderer` — Interactive DOM/SVG `GraphView` renderer.
 - `@pgv/graph-core/style.css` — Base light/dark stylesheet.
 - `@pgv/graph-core/standalone` (`dist/standalone/pgv-bundle.js`) — Self-contained IIFE bundle with inlined CSS (`window.pgv`, `PGV_STYLE_CSS`, `injectStyles`) for Jupyter notebooks, VS Code webviews, and HTML/MCP embeds.
+- `@pgv/graph-core/schemas/*` — Formal Draft 2020-12 JSON Schemas (`graph-snapshot.schema.json`, `graph-diff.schema.json`, `graph-schema.schema.json`) and the Atlas/XCSG preset (`presets/xcsg.json`).
 
 The current package name is `@pgv/graph-core`; update the scope before publishing if your npm organization uses a different name.

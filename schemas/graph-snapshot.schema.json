@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pgv.dev/schemas/v1/graph-snapshot.schema.json",
+  "title": "GraphSnapshotJson",
+  "description": "Immutable attributed directed graph snapshot for @pgv/graph-core. Note: numeric and binary attribute values MUST use tagged wrapper objects ({ \"integer\": 42 }, { \"float\": 3.14 }, { \"bytes\": \"base64\" }); bare JSON numbers are rejected.",
+  "type": "object",
+  "required": ["nodes", "edges"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1,
+      "description": "Wire-format schema version. Omit or set to 1 for the current format."
+    },
+    "schema": {
+      "$ref": "#/$defs/GraphSchema"
+    },
+    "nodes": {
+      "type": "array",
+      "description": "All nodes in the snapshot. Each node must have a unique non-empty id.",
+      "items": {
+        "$ref": "#/$defs/GraphNode"
+      }
+    },
+    "edges": {
+      "type": "array",
+      "description": "All directed edges in the snapshot. Each edge must have a unique non-empty id, and source/target must reference existing node ids.",
+      "items": {
+        "$ref": "#/$defs/GraphEdge"
+      }
+    }
+  },
+  "$defs": {
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100000,
+      "pattern": "\\S"
+    },
+    "AttributeValue": {
+      "description": "Typed attribute value. Strings and booleans are represented directly; integers, floats, and byte arrays MUST be wrapped as single-key objects: { \"integer\": 42 }, { \"float\": 3.14 }, or { \"bytes\": \"<base64>\" }.",
+      "oneOf": [
+        {
+          "type": "string",
+          "maxLength": 100000,
+          "description": "Plain UTF-8 string attribute value."
+        },
+        {
+          "type": "boolean",
+          "description": "Boolean attribute value."
+        },
+        {
+          "type": "object",
+          "description": "Signed safe integer wrapper (e.g. { \"integer\": 42 }).",
+          "required": ["integer"],
+          "additionalProperties": false,
+          "properties": {
+            "integer": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "Finite floating-point number wrapper (e.g. { \"float\": 3.14 }).",
+          "required": ["float"],
+          "additionalProperties": false,
+          "properties": {
+            "float": {
+              "type": "number"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "Base64-encoded binary payload wrapper (e.g. { \"bytes\": \"AQID\" }).",
+          "required": ["bytes"],
+          "additionalProperties": false,
+          "properties": {
+            "bytes": {
+              "type": "string",
+              "maxLength": 100000
+            }
+          }
+        }
+      ]
+    },
+    "AttributeMap": {
+      "type": "object",
+      "description": "Map of non-empty attribute keys to typed AttributeValue entries.",
+      "propertyNames": {
+        "$ref": "#/$defs/NonEmptyString"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/AttributeValue"
+      }
+    },
+    "GraphSchema": {
+      "type": "object",
+      "description": "Presentation semantics schema for the graph.",
+      "additionalProperties": false,
+      "properties": {
+        "containment": {
+          "type": "array",
+          "description": "Edge tags that represent parent-to-child containment relationships.",
+          "items": {
+            "$ref": "#/$defs/NonEmptyString"
+          }
+        },
+        "nodeTitleAttributes": {
+          "type": "array",
+          "description": "Ordered list of node attribute keys used to resolve node display titles.",
+          "items": {
+            "$ref": "#/$defs/NonEmptyString"
+          }
+        }
+      }
+    },
+    "GraphNode": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Globally unique node identifier."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Optional semantic tags attached to the node.",
+          "items": {
+            "$ref": "#/$defs/NonEmptyString"
+          }
+        },
+        "attributes": {
+          "$ref": "#/$defs/AttributeMap"
+        }
+      }
+    },
+    "GraphEdge": {
+      "type": "object",
+      "required": ["id", "source", "target"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Globally unique edge identifier."
+        },
+        "source": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "ID of the source node."
+        },
+        "target": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "ID of the target node."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Optional semantic tags attached to the edge.",
+          "items": {
+            "$ref": "#/$defs/NonEmptyString"
+          }
+        },
+        "attributes": {
+          "$ref": "#/$defs/AttributeMap"
+        }
+      }
+    }
+  }
+}
