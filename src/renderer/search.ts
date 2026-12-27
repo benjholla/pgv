@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode, GraphSnapshot } from "../model";
+import type { AttributeValue, GraphEdge, GraphNode, GraphSnapshot } from "../model";
 import { buildDropdownMenu, createSvgElement, setupDropdownCloseEvents, toggleDropdownState } from "./dom";
 
 export type SearchMode =
@@ -64,6 +64,21 @@ export function createInitialSearchState(): SearchState {
   };
 }
 
+function matchAttributeValue(value: AttributeValue, matcher: (text: string) => boolean): boolean {
+  if (typeof value === "string") {
+    return matcher(value);
+  }
+  if (typeof value === "boolean") {
+    return matcher(value ? "true" : "false");
+  }
+  if (value !== null && typeof value === "object") {
+    if ("integer" in value) return matcher(String(value.integer));
+    if ("float" in value) return matcher(String(value.float));
+    if ("bytes" in value) return matcher(value.bytes);
+  }
+  return false;
+}
+
 export function compileMatcher(
   query: string,
   exact: boolean,
@@ -90,7 +105,12 @@ export function compileMatcher(
   if (exact) {
     const escapedQ = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const flags = caseSensitive ? "" : "i";
-    const regex = new RegExp(`\\b${escapedQ}\\b`, flags);
+    // Use \b when the token boundary is a word character, and lookaround boundaries
+    // when it starts/ends with punctuation (e.g. "<init>", "$var", "foo()") so
+    // whole-word matching works on program-analysis identifiers too.
+    const startBoundary = /^\w/.test(query) ? "\\b" : "(?<!\\w)";
+    const endBoundary = /\w$/.test(query) ? "\\b" : "(?!\\w)";
+    const regex = new RegExp(`${startBoundary}${escapedQ}${endBoundary}`, flags);
     return (text: string) => (text ? regex.test(text) : false);
   }
 
@@ -120,10 +140,7 @@ export function matchElement(
     for (const k in element.attributes) {
       if (Object.prototype.hasOwnProperty.call(element.attributes, k)) {
         if (valueMatcher(k)) return true;
-        const v = element.attributes[k];
-        if (v !== null && typeof v !== "object") {
-          if (valueMatcher(String(v))) return true;
-        }
+        if (matchAttributeValue(element.attributes[k], valueMatcher)) return true;
       }
     }
     return false;
@@ -141,8 +158,7 @@ export function matchElement(
         const keyMatch = !state.keyQuery || keyMatcher(k);
         if (keyMatch) {
           if (!state.query) return true;
-          const v = element.attributes[k];
-          if (v !== null && typeof v !== "object" && valueMatcher(String(v))) return true;
+          if (matchAttributeValue(element.attributes[k], valueMatcher)) return true;
         }
       }
     }

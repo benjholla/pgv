@@ -27,7 +27,7 @@ function binarySearch(arr: readonly string[], target: string): number {
 /**
  * PERF(Bolt): Replaced O(N) scan with O(log N) binary search since coordinate arrays are sorted
  */
-function findClosestCoordinateIndex(arr: readonly number[], val: number): number {
+function findClosestCoordinateIndex(arr: ArrayLike<number>, val: number): number {
   let low = 0;
   let high = arr.length - 1;
 
@@ -261,21 +261,29 @@ export function verticalLayout(
   options: VerticalLayoutOptions = {},
   schema?: GraphSchema
 ): LayoutSnapshot {
-  const config = { ...DEFAULT_VERTICAL_LAYOUT, ...options };
+  const effectiveSchema = schema ?? graph.schema;
+  const containmentTags = new Set<string>(options.containmentTags ?? []);
+  if (effectiveSchema?.containment) {
+    for (const tag of effectiveSchema.containment) {
+      containmentTags.add(tag);
+    }
+  }
+  const config: Required<VerticalLayoutOptions> = {
+    ...DEFAULT_VERTICAL_LAYOUT,
+    ...options,
+    containmentTags,
+  };
   const { nodeIds, parentNodes } = identifyCompoundNodes(graph, config);
   const { outgoing, incoming, edgeOutgoing, edgeIncoming } = buildAdjacencyLists(graph, nodeIds, parentNodes, config);
 
   const depths = assignVerticalDepths(nodeIds, outgoing, incoming);
   const layers = groupByDepth(nodeIds, depths, incoming);
 
-
-
   const { positions, nodeSizes, width, height } = computeLayerPositions(graph, layers, nodeIds, config);
-
 
   const edgeRouting = computeEdgeRoutingHints(graph, edgeOutgoing, edgeIncoming, config);
 
-  const { hierarchy, width: finalWidth, height: finalHeight } = computeCompoundNodeBounds(graph, schema, positions, nodeSizes, width, height, config);
+  const { hierarchy, width: finalWidth, height: finalHeight } = computeCompoundNodeBounds(graph, positions, nodeSizes, width, height, config);
 
   return Object.freeze({
     positions,
@@ -320,6 +328,11 @@ export interface EdgeEndpointsResult {
  * bottom-center of the source node and top-center of the target node, ensuring
  * edges do not draw over the node bodies in a vertical layout.
  *
+ * Results are memoized per `LayoutSnapshot` (keyed by edge ID and endpoints), so
+ * repeated calls for the same layout — e.g. re-renders triggered by search, selection,
+ * theme, or minimap updates — do not re-run A* routing. The returned object is frozen
+ * and shared between callers; treat both it and the layout snapshot as immutable.
+ *
  * @param edge The edge to calculate endpoints for.
  * @param layout The layout containing the positions of the connected nodes.
  * @returns The geometric endpoints for the edge, or `null` if the connected nodes are missing from the layout.
@@ -335,6 +348,12 @@ export function edgeEndpoints(
     return null;
   }
 
+  const context = getRoutingContext(layout);
+  const cached = context.edgeCache.get(edge.id);
+  if (cached && cached.source === edge.source && cached.target === edge.target) {
+    return cached.result;
+  }
+
   const routing = layout.edgeRouting?.get(edge.id) || {
     sourceOffsetPx: 0, targetOffsetPx: 0, outIndex: 0, inIndex: 0, outTotal: 1, inTotal: 1
   };
@@ -342,41 +361,26 @@ export function edgeEndpoints(
   const sourceSize = layout.nodeSizes?.get(edge.source) || layout.nodeSize;
   const targetSize = layout.nodeSizes?.get(edge.target) || layout.nodeSize;
 
-  const sourcePt = {
+  const sourcePt = Object.freeze({
     x: source.x + sourceSize.width / 2 + routing.sourceOffsetPx,
     y: source.y + sourceSize.height,
-  };
+  });
 
-  const targetPt = {
+  const targetPt = Object.freeze({
     x: target.x + targetSize.width / 2 + routing.targetOffsetPx,
     y: target.y,
-  };
+  });
 
   const path = routeEdgeOrthogonal(sourcePt, targetPt, layout, routing.outIndex, routing.inIndex, routing.outTotal, routing.inTotal);
 
-  return {
+  const result: EdgeEndpointsResult = Object.freeze({
     source: sourcePt,
     target: targetPt,
     path,
-  };
+  });
+  context.edgeCache.set(edge.id, { source: edge.source, target: edge.target, result });
+  return result;
 }
-
-/**
- * Routes an edge orthogonally between two points while avoiding node obstacles.
- *
- * This function uses an A* pathfinding algorithm over a dynamically generated
- * orthogonal grid. The grid is constructed from the coordinates of the nodes,
- * start and end points, and routing margins. It uses `g` (distance + penalty)
- * and `f` (heuristic) scores, tracking open and closed sets to find the shortest
- * valid path. Directional penalties are applied to minimize unnecessary joints
- * and produce clean, predictable edge routing.
- *
- * @internal
- * @param sourcePt The starting point of the edge.
- * @param targetPt The ending point of the edge.
- * @param layout The current layout containing node sizes and positions (obstacles).
- * @returns A readonly array of points defining the calculated orthogonal path.
- */
 
 /**
  * Represents a node in the A* pathfinding open list for routing edges.
@@ -469,6 +473,317 @@ export class RouteMinHeap {
   }
 }
 
+/** Margin (px) kept between routed edge corridors and node bounding boxes. */
+const ROUTE_MARGIN = 20;
+
+/**
+ * Upper bound on spatial-index cells per axis, so pathological geometry (tiny nodes in a
+ * huge canvas) cannot blow up index memory.
+ */
+const OBSTACLE_INDEX_MAX_CELLS_PER_AXIS = 256;
+
+/**
+ * Largest A* closed set (in entries) kept in the reusable module-scoped buffer.
+ * Larger grids fall back to a transient allocation so one huge graph does not pin memory.
+ */
+const MAX_RETAINED_CLOSED_SET_ENTRIES = 1 << 22;
+
+let retainedClosedSet = new Uint16Array(0);
+let retainedClosedGeneration = 0;
+
+/**
+ * Uniform-grid spatial index over axis-aligned obstacle rectangles.
+ *
+ * `intersects` evaluates exactly the same strict-overlap predicate as a linear scan over
+ * all obstacles, but only for obstacles bucketed in grid cells overlapping the query box,
+ * turning each A* segment check from O(N) into roughly O(1) for layered layouts.
+ *
+ * @internal
+ */
+export class ObstacleIndex {
+  readonly #rects: Float64Array;
+  readonly #unindexed: readonly number[];
+  readonly #originX: number;
+  readonly #originY: number;
+  readonly #cellW: number;
+  readonly #cellH: number;
+  readonly #cols: number;
+  readonly #rows: number;
+  readonly #cellStart: Int32Array;
+  readonly #cellItems: Int32Array;
+
+  /**
+   * @param rects Flat `[x, y, width, height, ...]` obstacle rectangles.
+   * @param preferredCellW Preferred cell width (typically the default node width).
+   * @param preferredCellH Preferred cell height (typically the default node height).
+   */
+  constructor(rects: Float64Array, preferredCellW: number, preferredCellH: number) {
+    this.#rects = rects;
+    const count = rects.length >> 2;
+    const unindexed: number[] = [];
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    for (let i = 0; i < count; i++) {
+      const x = rects[i * 4];
+      const y = rects[i * 4 + 1];
+      const w = rects[i * 4 + 2];
+      const h = rects[i * 4 + 3];
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)) {
+        // Degenerate geometry is still honoured, just checked linearly on every query.
+        unindexed.push(i);
+        continue;
+      }
+      minX = Math.min(minX, x, x + w);
+      maxX = Math.max(maxX, x, x + w);
+      minY = Math.min(minY, y, y + h);
+      maxY = Math.max(maxY, y, y + h);
+    }
+    this.#unindexed = unindexed;
+
+    if (minX === Infinity) {
+      this.#originX = 0;
+      this.#originY = 0;
+      this.#cellW = 1;
+      this.#cellH = 1;
+      this.#cols = 1;
+      this.#rows = 1;
+      this.#cellStart = new Int32Array(2);
+      this.#cellItems = new Int32Array(0);
+      return;
+    }
+
+    const extentX = maxX - minX;
+    const extentY = maxY - minY;
+    const safeW = preferredCellW > 0 && Number.isFinite(preferredCellW) ? preferredCellW : 1;
+    const safeH = preferredCellH > 0 && Number.isFinite(preferredCellH) ? preferredCellH : 1;
+    this.#originX = minX;
+    this.#originY = minY;
+    this.#cellW = Math.max(safeW, extentX / OBSTACLE_INDEX_MAX_CELLS_PER_AXIS);
+    this.#cellH = Math.max(safeH, extentY / OBSTACLE_INDEX_MAX_CELLS_PER_AXIS);
+    this.#cols = Math.floor(extentX / this.#cellW) + 1;
+    this.#rows = Math.floor(extentY / this.#cellH) + 1;
+
+    // CSR (compressed sparse row) bucket construction: count, prefix-sum, fill.
+    const cellStart = new Int32Array(this.#cols * this.#rows + 1);
+    const forEachCell = (visit: (cell: number, obstacle: number) => void) => {
+      for (let i = 0; i < count; i++) {
+        const x = rects[i * 4];
+        const y = rects[i * 4 + 1];
+        const w = rects[i * 4 + 2];
+        const h = rects[i * 4 + 3];
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)) continue;
+        const c0 = this.#col(Math.min(x, x + w));
+        const c1 = this.#col(Math.max(x, x + w));
+        const r0 = this.#row(Math.min(y, y + h));
+        const r1 = this.#row(Math.max(y, y + h));
+        for (let r = r0; r <= r1; r++) {
+          for (let c = c0; c <= c1; c++) {
+            visit(r * this.#cols + c, i);
+          }
+        }
+      }
+    };
+    forEachCell((cell) => {
+      cellStart[cell + 1]++;
+    });
+    for (let k = 1; k < cellStart.length; k++) {
+      cellStart[k] += cellStart[k - 1];
+    }
+    const cursor = cellStart.slice(0, cellStart.length - 1);
+    const cellItems = new Int32Array(cellStart[cellStart.length - 1]);
+    forEachCell((cell, obstacle) => {
+      cellItems[cursor[cell]++] = obstacle;
+    });
+    this.#cellStart = cellStart;
+    this.#cellItems = cellItems;
+  }
+
+  #col(x: number): number {
+    return Math.max(0, Math.min(this.#cols - 1, Math.floor((x - this.#originX) / this.#cellW)));
+  }
+
+  #row(y: number): number {
+    return Math.max(0, Math.min(this.#rows - 1, Math.floor((y - this.#originY) / this.#cellH)));
+  }
+
+  #hits(i: number, minX: number, maxX: number, minY: number, maxY: number): boolean {
+    const rects = this.#rects;
+    const x = rects[i * 4];
+    const y = rects[i * 4 + 1];
+    return minX < x + rects[i * 4 + 2] && maxX > x && minY < y + rects[i * 4 + 3] && maxY > y;
+  }
+
+  /**
+   * Returns `true` if the open box `(minX, maxX) x (minY, maxY)` strictly overlaps any obstacle.
+   */
+  intersects(minX: number, maxX: number, minY: number, maxY: number): boolean {
+    for (let k = 0; k < this.#unindexed.length; k++) {
+      if (this.#hits(this.#unindexed[k], minX, maxX, minY, maxY)) return true;
+    }
+    if (this.#cellItems.length === 0) return false;
+
+    const c0 = this.#col(minX);
+    const c1 = this.#col(maxX);
+    const r0 = this.#row(minY);
+    const r1 = this.#row(maxY);
+    const cellStart = this.#cellStart;
+    const cellItems = this.#cellItems;
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const cell = r * this.#cols + c;
+        for (let k = cellStart[cell]; k < cellStart[cell + 1]; k++) {
+          if (this.#hits(cellItems[k], minX, maxX, minY, maxY)) return true;
+        }
+      }
+    }
+    return false;
+  }
+}
+
+/**
+ * Edge-independent routing state derived once per `LayoutSnapshot` and reused for every edge.
+ * @internal
+ */
+interface RoutingContext {
+  readonly positions: LayoutSnapshot["positions"];
+  readonly nodeSizes: LayoutSnapshot["nodeSizes"];
+  readonly hierarchy: LayoutSnapshot["hierarchy"];
+  readonly positionCount: number;
+  readonly width: number;
+  readonly height: number;
+  readonly nodeWidth: number;
+  readonly nodeHeight: number;
+  /** Sorted, de-duplicated node-derived and canvas-boundary grid lines. */
+  readonly baseX: Float64Array;
+  /** Sorted, de-duplicated node-derived and canvas-boundary grid lines. */
+  readonly baseY: Float64Array;
+  readonly obstacles: ObstacleIndex;
+  readonly edgeCache: Map<string, { source: string; target: string; result: EdgeEndpointsResult }>;
+}
+
+const routingContextCache = new WeakMap<LayoutSnapshot, RoutingContext>();
+
+function sortedUnique(values: number[]): Float64Array {
+  const sorted = Float64Array.from(values).sort();
+  let n = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    if (n === 0 || sorted[i] !== sorted[n - 1]) {
+      sorted[n++] = sorted[i];
+    }
+  }
+  return sorted.slice(0, n);
+}
+
+/**
+ * Merges a small list of extra coordinates into a sorted, de-duplicated base array,
+ * producing the same values a `Set` + numeric sort over the union would.
+ */
+function mergeSortedUnique(base: Float64Array, extras: number[]): Float64Array {
+  extras.sort((a, b) => a - b);
+  const out = new Float64Array(base.length + extras.length);
+  let n = 0;
+  let i = 0;
+  let j = 0;
+  while (i < base.length || j < extras.length) {
+    const v = j >= extras.length || (i < base.length && base[i] <= extras[j]) ? base[i++] : extras[j++];
+    if (n === 0 || v !== out[n - 1]) {
+      out[n++] = v;
+    }
+  }
+  return out.subarray(0, n);
+}
+
+/**
+ * Returns the cached routing context for a layout, (re)building it when absent or when
+ * the snapshot's top-level geometry no longer matches the cached state.
+ */
+function getRoutingContext(layout: LayoutSnapshot): RoutingContext {
+  const defaultNodeWidth = layout.nodeSize?.width ?? 0;
+  const defaultNodeHeight = layout.nodeSize?.height ?? 0;
+  const cached = routingContextCache.get(layout);
+  if (
+    cached &&
+    cached.positions === layout.positions &&
+    cached.nodeSizes === layout.nodeSizes &&
+    cached.hierarchy === layout.hierarchy &&
+    cached.positionCount === layout.positions.size &&
+    cached.width === layout.width &&
+    cached.height === layout.height &&
+    cached.nodeWidth === defaultNodeWidth &&
+    cached.nodeHeight === defaultNodeHeight
+  ) {
+    return cached;
+  }
+
+  const margin = ROUTE_MARGIN;
+  const rects: number[] = [];
+  const xs: number[] = [];
+  const ys: number[] = [];
+
+  for (const [id, pos] of layout.positions.entries()) {
+    const size = layout.nodeSizes?.get(id) || layout.nodeSize;
+    if (!size) continue;
+
+    // If this obstacle is a compound node container, it shouldn't block edge routing
+    // traversing through it to connect to its inner children.
+    const hierarchyEntry = layout.hierarchy?.get(id);
+    if (!(hierarchyEntry && hierarchyEntry.children.length > 0)) {
+      rects.push(pos.x, pos.y, size.width, size.height);
+    }
+
+    // Register both horizontal and vertical node centerlines so the grid stays symmetric.
+    xs.push(pos.x - margin, pos.x + size.width + margin, pos.x + size.width / 2);
+    ys.push(pos.y - margin, pos.y + size.height + margin, pos.y + size.height / 2);
+  }
+
+  xs.push(-margin, layout.width + margin);
+  ys.push(-margin, layout.height + margin);
+
+  const context: RoutingContext = {
+    positions: layout.positions,
+    nodeSizes: layout.nodeSizes,
+    hierarchy: layout.hierarchy,
+    positionCount: layout.positions.size,
+    width: layout.width,
+    height: layout.height,
+    nodeWidth: defaultNodeWidth,
+    nodeHeight: defaultNodeHeight,
+    baseX: sortedUnique(xs),
+    baseY: sortedUnique(ys),
+    obstacles: new ObstacleIndex(Float64Array.from(rects), defaultNodeWidth || 100, defaultNodeHeight || 100),
+    edgeCache: new Map(),
+  };
+  routingContextCache.set(layout, context);
+  return context;
+}
+
+/**
+ * Routes an edge orthogonally between two points while avoiding node obstacles.
+ *
+ * This function uses an A* pathfinding algorithm over a dynamically generated
+ * orthogonal grid. The grid is constructed from the coordinates of the nodes,
+ * start and end points, and routing margins. It uses `g` (distance + penalty)
+ * and `f` (heuristic) scores, tracking open and closed sets to find the shortest
+ * valid path. Directional penalties are applied to minimize unnecessary joints
+ * and produce clean, predictable edge routing.
+ *
+ * Edge-independent work (obstacle extraction, node-derived grid lines, and a spatial
+ * obstacle index) is computed once per `LayoutSnapshot` and cached, so routing E edges
+ * costs O(E * (N + A*)) instead of O(E * N log N + segmentChecks * N).
+ *
+ * @internal
+ * @param sourcePt The starting point of the edge.
+ * @param targetPt The ending point of the edge.
+ * @param layout The current layout containing node sizes and positions (obstacles).
+ * @param outIndex The edge's ordering index among edges leaving the source node.
+ * @param inIndex The edge's ordering index among edges entering the target node.
+ * @param outTotal The total number of edges leaving the source node.
+ * @param inTotal The total number of edges entering the target node.
+ * @returns A readonly array of points defining the calculated orthogonal path.
+ */
 export function routeEdgeOrthogonal(
   sourcePt: Point,
   targetPt: Point,
@@ -478,33 +793,7 @@ export function routeEdgeOrthogonal(
   outTotal: number = 1,
   inTotal: number = 1,
 ): readonly Point[] {
-  const margin = 20;
-
-  const obstacles: { id: string; x: number; y: number; w: number; h: number }[] = [];
-  for (const [id, pos] of layout.positions.entries()) {
-    // If this obstacle is a compound node container, it shouldn't block edge routing
-    // traversing through it to connect to its inner children.
-    if (layout.hierarchy?.has(id) && layout.hierarchy.get(id)!.children.length > 0) {
-      continue;
-    }
-
-    const size = layout.nodeSizes?.get(id) || layout.nodeSize;
-    obstacles.push({
-      id,
-      x: pos.x,
-      y: pos.y,
-      w: size.width,
-      h: size.height,
-    });
-  }
-
-  const xSet = new Set<number>();
-  const ySet = new Set<number>();
-
-  xSet.add(sourcePt.x);
-  ySet.add(sourcePt.y);
-  xSet.add(targetPt.x);
-  ySet.add(targetPt.y);
+  const context = getRoutingContext(layout);
 
   const spacing = 15;
   const minOffset = 20;
@@ -533,74 +822,56 @@ export function routeEdgeOrthogonal(
     targetVerticalOffset = Math.min(targetVerticalOffset, maxOffset);
   }
 
-  ySet.add(sourcePt.y + sourceVerticalOffset);
-  ySet.add(targetPt.y - targetVerticalOffset);
-
-  for (const [id, pos] of layout.positions.entries()) {
-    const size = layout.nodeSizes?.get(id) || layout.nodeSize;
-    xSet.add(pos.x - margin);
-    xSet.add(pos.x + size.width + margin);
-    ySet.add(pos.y - margin);
-    ySet.add(pos.y + size.height + margin);
-
-    xSet.add(pos.x + size.width / 2);
-    ySet.add(pos.y + size.height / 2);
-  }
-
-  xSet.add(-margin);
-  xSet.add(layout.width + margin);
-  ySet.add(-margin);
-  ySet.add(layout.height + margin);
-
-  const xCoords = new Array<number>(xSet.size);
-  let xIdx = 0;
-  for (const val of xSet) {
-    xCoords[xIdx++] = val;
-  }
-  xCoords.sort((a, b) => a - b);
-
-  const yCoords = new Array<number>(ySet.size);
-  let yIdx = 0;
-  for (const val of ySet) {
-    yCoords[yIdx++] = val;
-  }
-  yCoords.sort((a, b) => a - b);
+  const xCoords = mergeSortedUnique(context.baseX, [sourcePt.x, targetPt.x]);
+  const yCoords = mergeSortedUnique(context.baseY, [
+    sourcePt.y,
+    targetPt.y,
+    sourcePt.y + sourceVerticalOffset,
+    targetPt.y - targetVerticalOffset,
+  ]);
 
   const startXIdx = findClosestCoordinateIndex(xCoords, sourcePt.x);
   const startYIdx = findClosestCoordinateIndex(yCoords, sourcePt.y);
   const endXIdx = findClosestCoordinateIndex(xCoords, targetPt.x);
   const endYIdx = findClosestCoordinateIndex(yCoords, targetPt.y);
 
+  const obstacles = context.obstacles;
   const isSegmentValid = (x1: number, y1: number, x2: number, y2: number) => {
-    // Add small epsilon to allow edges to route exactly on the boundary of nodes (or ports)
+    // Add small epsilon to allow edges to route exactly on the boundary of nodes (or ports).
+    // The +/- 0.1 epsilon ensures that edges routing exactly along the boundary of an obstacle
+    // (like the source or target node) do not intersect it, while any segment that genuinely
+    // crosses through the interior of an obstacle is detected and blocked.
     let minX = Math.min(x1, x2) + 0.1;
     let maxX = Math.max(x1, x2) - 0.1;
     let minY = Math.min(y1, y2) + 0.1;
     let maxY = Math.max(y1, y2) - 0.1;
     if (minX > maxX) { minX = x1 - 0.1; maxX = x1 + 0.1; }
     if (minY > maxY) { minY = y1 - 0.1; maxY = y1 + 0.1; }
-
-    for (let i = 0; i < obstacles.length; i++) {
-      const obs = obstacles[i];
-
-      // The +/- 0.1 epsilon applied to the segment bounds above ensures that edges
-      // routing exactly along the boundary of an obstacle (like the source or target node)
-      // do not intersect it. However, any segment that genuinely crosses through the interior
-      // of an obstacle will be detected and blocked.
-      if (
-        minX < obs.x + obs.w &&
-        maxX > obs.x &&
-        minY < obs.y + obs.h &&
-        maxY > obs.y
-      ) {
-        return false;
-      }
-    }
-    return true;
+    return !obstacles.intersects(minX, maxX, minY, maxY);
   };
 
   const openList = new RouteMinHeap();
-  const closedSet = new Uint8Array(xCoords.length * yCoords.length * 4);
+
+  // Generation-stamped closed set: reusing one zeroed buffer avoids allocating (and GC-ing)
+  // an X*Y*4 array for every routed edge.
+  const closedSize = xCoords.length * yCoords.length * 4;
+  let closedSet: Uint16Array;
+  let closedGeneration: number;
+  if (closedSize > MAX_RETAINED_CLOSED_SET_ENTRIES) {
+    closedSet = new Uint16Array(closedSize);
+    closedGeneration = 1;
+  } else {
+    if (retainedClosedSet.length < closedSize) {
+      retainedClosedSet = new Uint16Array(Math.max(closedSize, retainedClosedSet.length * 2));
+      retainedClosedGeneration = 0;
+    }
+    if (retainedClosedGeneration === 0xffff) {
+      retainedClosedSet.fill(0);
+      retainedClosedGeneration = 0;
+    }
+    closedSet = retainedClosedSet;
+    closedGeneration = ++retainedClosedGeneration;
+  }
 
   openList.push({ xIdx: startXIdx, yIdx: startYIdx, g: 0, f: 0, parent: null as RouteNode | null, dirX: 0, dirY: 1, dir: 1 });
 
@@ -614,15 +885,15 @@ export function routeEdgeOrthogonal(
       const path: Point[] = [];
       let c: RouteNode | null = curr;
       while (c) {
-        path.push({ x: xCoords[c.xIdx], y: yCoords[c.yIdx] });
+        path.push(Object.freeze({ x: xCoords[c.xIdx], y: yCoords[c.yIdx] }));
         c = c.parent;
       }
       return Object.freeze(path.reverse());
     }
 
     const key = (curr.xIdx * yCoords.length + curr.yIdx) * 4 + curr.dir;
-    if (closedSet[key] === 1) continue;
-    closedSet[key] = 1;
+    if (closedSet[key] === closedGeneration) continue;
+    closedSet[key] = closedGeneration;
 
     for (let i = 0; i < 4; i++) {
       let dx = 0;
@@ -691,8 +962,8 @@ export function routeEdgeOrthogonal(
 
   return Object.freeze([
     sourcePt,
-    { x: sourcePt.x, y: allowedY1 },
-    { x: targetPt.x, y: allowedY2 },
+    Object.freeze({ x: sourcePt.x, y: allowedY1 }),
+    Object.freeze({ x: targetPt.x, y: allowedY2 }),
     targetPt
   ]);
 }
@@ -1184,7 +1455,6 @@ function computeEdgeRoutingHints(
 
 function computeCompoundNodeBounds(
   graph: GraphSnapshot,
-  schema: GraphSchema | undefined,
   positions: Map<string, Point>,
   nodeSizes: Map<string, Size>,
   baseWidth: number,
@@ -1202,14 +1472,9 @@ function computeCompoundNodeBounds(
   let minParentX = Infinity;
   let minParentY = Infinity;
 
-  if (schema?.containment && schema.containment.length > 0) {
+  if (config.containmentTags.size > 0) {
     hasHierarchy = true;
-
-    // In some tests, schema.containment is provided but config.containmentTags wasn't explicitly populated
-    // We should ensure we use a Set for O(1) lookups regardless.
-    const containmentSet = config.containmentTags.size > 0
-      ? config.containmentTags
-      : new Set(schema.containment);
+    const containmentSet = config.containmentTags;
 
     for (const edge of graph.edges.values()) {
       if (isContainmentEdge(edge, containmentSet)) {

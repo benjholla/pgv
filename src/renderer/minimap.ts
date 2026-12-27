@@ -60,7 +60,9 @@ export function drawMinimap(params: {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
-  const rect = canvas.parentElement!.getBoundingClientRect();
+  const parent = canvas.parentElement;
+  if (!parent) return;
+  const rect = parent.getBoundingClientRect();
   canvas.width = rect.width;
   canvas.height = rect.height;
 
@@ -70,14 +72,15 @@ export function drawMinimap(params: {
   const availWidth = canvas.width - padding * 2;
   const availHeight = canvas.height - padding * 2;
 
-  if (layout.width === 0 || layout.height === 0 || availWidth <= 0 || availHeight <= 0) return;
+  if (layout.width <= 0 || layout.height <= 0 || availWidth <= 0 || availHeight <= 0) return;
 
   const scale = Math.min(availWidth / layout.width, availHeight / layout.height);
   const offsetX = padding + (availWidth - layout.width * scale) / 2;
   const offsetY = padding + (availHeight - layout.height * scale) / 2;
 
-  // Get CSS variables for colors
-  const computedStyle = getComputedStyle(container);
+  // Get CSS variables for colors from the themed .pgv-graph-view root (falling back to container)
+  const themeRoot = container.querySelector<HTMLElement>(".pgv-graph-view") ?? container;
+  const computedStyle = getComputedStyle(themeRoot);
   const nodeColor = computedStyle.getPropertyValue("--pgv-minimap-node-color").trim() || "rgba(105, 117, 134, 0.6)";
   const edgeColor = computedStyle.getPropertyValue("--pgv-minimap-edge-color").trim() || "rgba(105, 117, 134, 0.4)";
   const selectedColor = computedStyle.getPropertyValue("--pgv-minimap-selected-color").trim() || "#d97706";
@@ -179,16 +182,19 @@ export function setupMinimap(params: {
   onPanTo: (x: number, y: number) => void;
   onRedraw: (canvas: HTMLCanvasElement) => void;
   onUpdateViewportBox: () => void;
-}): ResizeObserver {
+}): ResizeObserver | null {
   const { container, minimap, canvas, signal, getLayout, getViewportState, onPanTo, onRedraw, onUpdateViewportBox } = params;
 
-  const resizeObserver = new ResizeObserver(() => {
-    onRedraw(canvas);
-    onUpdateViewportBox();
-  });
+  let resizeObserver: ResizeObserver | null = null;
+  if (typeof ResizeObserver !== "undefined") {
+    resizeObserver = new ResizeObserver(() => {
+      onRedraw(canvas);
+      onUpdateViewportBox();
+    });
 
-  resizeObserver.observe(minimap);
-  resizeObserver.observe(container);
+    resizeObserver.observe(minimap);
+    resizeObserver.observe(container);
+  }
 
   onRedraw(canvas);
   onUpdateViewportBox();
@@ -204,7 +210,10 @@ export function setupMinimap(params: {
     const availWidth = rect.width - padding * 2;
     const availHeight = rect.height - padding * 2;
 
+    if (layout.width <= 0 || layout.height <= 0 || availWidth <= 0 || availHeight <= 0) return;
+
     const mapScale = Math.min(availWidth / layout.width, availHeight / layout.height);
+    if (!Number.isFinite(mapScale) || mapScale <= 0) return;
     const offsetX = padding + (availWidth - layout.width * mapScale) / 2;
     const offsetY = padding + (availHeight - layout.height * mapScale) / 2;
 
@@ -228,7 +237,11 @@ export function setupMinimap(params: {
   const handlePointerDown = (e: PointerEvent) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     isDraggingMinimap = true;
-    minimap.setPointerCapture(e.pointerId);
+    try {
+      minimap.setPointerCapture(e.pointerId);
+    } catch (_err) {
+      // Ignore synthetic/detached pointer capture failures
+    }
     mapToViewport(e.clientX, e.clientY);
     e.stopPropagation();
   };
@@ -240,8 +253,19 @@ export function setupMinimap(params: {
   };
 
   const handlePointerUp = (e: PointerEvent) => {
+    if (!isDraggingMinimap) return;
     isDraggingMinimap = false;
-    minimap.releasePointerCapture(e.pointerId);
+    if (typeof minimap.hasPointerCapture === "function") {
+      if (minimap.hasPointerCapture(e.pointerId)) {
+        minimap.releasePointerCapture(e.pointerId);
+      }
+    } else {
+      try {
+        minimap.releasePointerCapture(e.pointerId);
+      } catch (_err) {
+        // Ignore
+      }
+    }
   };
 
   minimap.addEventListener("pointerdown", handlePointerDown, { signal });

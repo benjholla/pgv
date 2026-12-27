@@ -163,27 +163,51 @@ export function renderNodes(
 ): HTMLElement[] {
   const nodes: HTMLElement[] = [];
 
-  const getHiddenCounts = (nodeId: string): { nodes: number; edges: number } => {
-    let hiddenNodes = 0;
-    let hiddenEdges = 0;
+  const containmentSet = schema?.containment && schema.containment.length > 0 ? new Set(schema.containment) : null;
+  let incidentEdgesByNode: Map<string, string[]> | null = null;
 
+  const getIncidentEdgesByNode = (): Map<string, string[]> => {
+    if (incidentEdgesByNode) return incidentEdgesByNode;
+    const map = new Map<string, string[]>();
+    for (const edge of graph.edges.values()) {
+      if (containmentSet && isContainmentEdge(edge, containmentSet)) continue;
+      let srcList = map.get(edge.source);
+      if (!srcList) {
+        srcList = [];
+        map.set(edge.source, srcList);
+      }
+      srcList.push(edge.id);
+      if (edge.target !== edge.source) {
+        let tgtList = map.get(edge.target);
+        if (!tgtList) {
+          tgtList = [];
+          map.set(edge.target, tgtList);
+        }
+        tgtList.push(edge.id);
+      }
+    }
+    incidentEdgesByNode = map;
+    return map;
+  };
+
+  const getHiddenCounts = (nodeId: string): { nodes: number; edges: number } => {
     if (!layout.hierarchy?.has(nodeId)) return { nodes: 0, edges: 0 };
 
-    // Calculate edges connected to these children
     const hiddenChildIds = getHiddenNodes([nodeId], (id) => layout.hierarchy?.get(id)?.children);
-    hiddenNodes = hiddenChildIds.size;
+    const hiddenNodes = hiddenChildIds.size;
+    if (hiddenNodes === 0) return { nodes: 0, edges: 0 };
 
-    const containmentSet = schema?.containment && schema.containment.length > 0 ? new Set(schema.containment) : null;
-
-    for (const edge of graph.edges.values()) {
-      if (!containmentSet || !isContainmentEdge(edge, containmentSet)) {
-        if (hiddenChildIds.has(edge.source) || hiddenChildIds.has(edge.target)) {
-          hiddenEdges++;
-        }
+    const incident = getIncidentEdgesByNode();
+    const countedEdges = new Set<string>();
+    for (const childId of hiddenChildIds) {
+      const edgeIds = incident.get(childId);
+      if (!edgeIds) continue;
+      for (let i = 0; i < edgeIds.length; i++) {
+        countedEdges.add(edgeIds[i]);
       }
     }
 
-    return { nodes: hiddenNodes, edges: hiddenEdges };
+    return { nodes: hiddenNodes, edges: countedEdges.size };
   };
 
   const renderSingleNode = (nodeId: string): HTMLElement | null => {

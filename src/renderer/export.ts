@@ -55,15 +55,38 @@ export async function exportGraphImage(
   const exportWidth = maxX - minX;
   const exportHeight = maxY - minY;
 
-  // Get the computed styles to extract the CSS variables applied by the theme
-  // We must pass these down because html-to-image clones the stage element
-  // without its parent container, losing the theme variables.
-  const containerStyle = window.getComputedStyle(container);
+  // Get the computed styles to extract the CSS variables applied by the theme.
+  // Theme rules (.pgv-graph-view, .pgv-graph-view.pgv-dark) live on the view root
+  // inside `container`, so query `.pgv-graph-view` first (which also inherits any
+  // custom overrides set on `container` itself).
+  const themeRoot = container.querySelector<HTMLElement>(".pgv-graph-view") ?? container;
+  const containerStyle = window.getComputedStyle(themeRoot);
   const themeVariables: Record<string, string> = {};
   for (let i = 0; i < containerStyle.length; i++) {
     const prop = containerStyle[i];
     if (prop.startsWith("--pgv-")) {
-      themeVariables[prop] = containerStyle.getPropertyValue(prop);
+      const val = containerStyle.getPropertyValue(prop).trim();
+      if (val) {
+        themeVariables[prop] = val;
+      }
+    }
+  }
+  // Explicitly query key theme variables in case CSSOM iteration omits inherited custom properties.
+  const criticalThemeVars = [
+    "--pgv-color-bg",
+    "--pgv-color-fg",
+    "--pgv-edge-color",
+    "--pgv-selected-color",
+    "--pgv-edge-label-fg",
+    "--pgv-edge-label-bg",
+  ];
+  for (let i = 0; i < criticalThemeVars.length; i++) {
+    const prop = criticalThemeVars[i];
+    if (!themeVariables[prop]) {
+      const val = containerStyle.getPropertyValue(prop).trim();
+      if (val) {
+        themeVariables[prop] = val;
+      }
     }
   }
 

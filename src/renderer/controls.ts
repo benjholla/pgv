@@ -139,6 +139,8 @@ export function renderControls(ctx: ControlsContext): HTMLElement {
   };
 
   if (ctx.controlsCollapsed) {
+    ctx.setDownloadAbortController(null);
+    ctx.setClearSelectionBtn(null);
     const expandBtn = createControlButton({
       icon: icons.expand,
       action: ctx.onExpandControls,
