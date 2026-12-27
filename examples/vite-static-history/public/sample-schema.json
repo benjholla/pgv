@@ -2,5 +2,8 @@
   "containment": [
     "contains",
     "XCSG.Contains"
+  ],
+  "nodeTitleAttributes": [
+    "XCSG.name"
   ]
 }

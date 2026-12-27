@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { createGraphSnapshot } from "../../src/model";
+import { createGraphSnapshot, XCSG_SCHEMA } from "../../src/model";
 import { GraphView, tagToClassName } from "../../src/renderer";
 
 const XSS_PAYLOADS = [
@@ -65,7 +65,7 @@ describe("Renderer Safe-Sink XSS Defense", () => {
     container = document.createElement("div");
     document.body.appendChild(container);
 
-    view = new GraphView(container, {}, {
+    view = new GraphView(container, XCSG_SCHEMA, {
       edgeLabel: (edge) => String(edge.attributes.label ?? ""),
     });
     view.setGraph(snapshot);

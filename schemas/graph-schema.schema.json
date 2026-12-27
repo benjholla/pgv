@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pgv.dev/schemas/v1/graph-schema.schema.json",
+  "title": "GraphSchemaJson",
+  "description": "Presentation semantics schema for a @pgv/graph-core graph (containment edge tags and display-title attribute lookup order).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "containment": {
+      "type": "array",
+      "description": "Edge tags that represent parent-to-child containment relationships (must form a forest with no cycles or multi-parent nodes).",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100000,
+        "pattern": "\\S"
+      }
+    },
+    "nodeTitleAttributes": {
+      "type": "array",
+      "description": "Ordered list of node attribute keys to inspect when resolving a node's display title. The first key with a non-empty string value wins; falls back to node.id. Defaults to [\"label\", \"name\"] when omitted.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100000,
+        "pattern": "\\S"
+      }
+    }
+  }
+}

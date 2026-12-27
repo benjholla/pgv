@@ -1,5 +1,7 @@
 import {
   type GraphSchema,
+  XCSG_SCHEMA,
+  mergeSchemas,
   createGraphSnapshot,
   GraphView,
   verticalLayout,
@@ -18,7 +20,7 @@ const applyDiffAddBtn = requireElement("#apply-diff-add");
 const applyDiffRemoveBtn = requireElement("#apply-diff-remove");
 
 let currentGraph: GraphSnapshot | null = null;
-let currentSchema: GraphSchema = {};
+let currentSchema: GraphSchema = XCSG_SCHEMA;
 let currentSelection: SelectionState = {
   nodes: new Set(),
   edges: new Set(),
@@ -52,7 +54,7 @@ async function loadGraph(): Promise<void> {
 
   const json = (await graphRes.json()) as GraphSnapshotJson;
   currentGraph = createGraphSnapshot(json);
-  currentSchema = json.schema || {};
+  currentSchema = mergeSchemas(XCSG_SCHEMA, json.schema);
 
   updateGraph();
 }
