@@ -24,7 +24,8 @@ export function computeZoomViewport(
   const zoomCenterY = cy ?? (rect.height / 2);
 
   const oldScale = current.scale;
-  const newScale = Math.max(0.1, oldScale + delta);
+  const minScale = Math.min(0.1, oldScale);
+  const newScale = Math.max(minScale, oldScale + delta);
 
   const logicalX = (zoomCenterX - current.x) / oldScale;
   const logicalY = (zoomCenterY - current.y) / oldScale;
@@ -167,6 +168,14 @@ export function setupPanZoomEvents(params: {
   let startX = 0;
   let startY = 0;
 
+  const trySetPointerCapture = (pointerId: number) => {
+    try {
+      viewport.setPointerCapture(pointerId);
+    } catch (_err) {
+      // Ignore synthetic/detached pointer capture failures
+    }
+  };
+
   viewport.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
 
@@ -179,7 +188,7 @@ export function setupPanZoomEvents(params: {
     activePointers.set(e.pointerId, e);
 
     if (activePointers.size === 2) {
-      viewport.setPointerCapture(e.pointerId);
+      trySetPointerCapture(e.pointerId);
       const iter = activePointers.values();
       const p1 = iter.next().value!;
       const p2 = iter.next().value!;
@@ -198,7 +207,7 @@ export function setupPanZoomEvents(params: {
     if (activePointers.size === 1) {
       if (!getIsDragging() && Math.hypot(e.clientX - startX, e.clientY - startY) > 5) {
         setIsDragging(true);
-        viewport.setPointerCapture(e.pointerId);
+        trySetPointerCapture(e.pointerId);
       }
       if (getIsDragging()) {
         const dx = e.clientX - lastPointer.clientX;
