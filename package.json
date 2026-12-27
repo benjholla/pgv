@@ -16,7 +16,20 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./style.css": "./dist/style.css"
+    "./model": {
+      "types": "./dist/model.d.ts",
+      "import": "./dist/model.js"
+    },
+    "./layout": {
+      "types": "./dist/layout.d.ts",
+      "import": "./dist/layout.js"
+    },
+    "./renderer": {
+      "types": "./dist/renderer.d.ts",
+      "import": "./dist/renderer.js"
+    },
+    "./style.css": "./dist/style.css",
+    "./standalone": "./dist/standalone/pgv-bundle.js"
   },
   "sideEffects": [
     "./src/style.css",
@@ -28,15 +41,17 @@
     "dev:tester": "vite --config test/static-tester/vite.config.ts --host 127.0.0.1 --port 5174",
     "dev:backend": "mvn -f examples/pgv-exporter/pom.xml install && mvn -f examples/spring-boot-producer/pom.xml spring-boot:run",
     "dev:dynamic": "vite --config examples/vite-dynamic/vite.config.ts --host 127.0.0.1",
-    "build": "pnpm run typecheck && vite build && tsc -p tsconfig.build.json && pnpm run copy:css",
+    "build": "pnpm run typecheck && vite build && tsc -p tsconfig.build.json && pnpm run copy:css && pnpm run build:standalone",
     "build:demo": "vite build --config examples/vite-blog/vite.config.ts",
     "build:dynamic": "vite build --config examples/vite-dynamic/vite.config.ts",
-    "build:jupyter-notebook-lib": "vite build --config jupyter-notebook.config.ts",
+    "build:standalone": "vite build --config jupyter-notebook.config.ts",
+    "build:jupyter-notebook-lib": "pnpm run build:standalone",
     "copy:css": "node -e \"fs=require('node:fs');fs.mkdirSync('dist',{recursive:true});fs.copyFileSync('src/style.css','dist/style.css')\"",
     "preview:demo": "vite preview --config examples/vite-blog/vite.config.ts --host 127.0.0.1",
     "preview:dynamic": "vite preview --config examples/vite-dynamic/vite.config.ts --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:packaging": "node test/packaging/verify-dist.mjs",
     "test:e2e": "playwright test --project=static",
     "test:e2e:update": "playwright test --update-snapshots --project=static",
     "test:e2e-dynamic": "playwright test --project=dynamic",

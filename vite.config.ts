@@ -4,9 +4,16 @@ import { defineConfig } from "vite";
 export default defineConfig({
   build: {
     lib: {
-      entry: resolve(__dirname, "src/index.ts"),
+      entry: {
+        index: resolve(__dirname, "src/index.ts"),
+        model: resolve(__dirname, "src/model.ts"),
+        layout: resolve(__dirname, "src/layout.ts"),
+        renderer: resolve(__dirname, "src/renderer.ts"),
+      },
       formats: ["es"],
-      fileName: "index",
+    },
+    rollupOptions: {
+      external: ["html-to-image"],
     },
     sourcemap: true,
   },
