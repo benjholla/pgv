@@ -513,7 +513,14 @@ function validateSchemaVersion(version: unknown): SupportedSchemaVersion | undef
   return version;
 }
 
+function isRecord(value: unknown): boolean {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function normalizeSchema(schema: GraphSchema | GraphSchemaJson): GraphSchema {
+  if (!isRecord(schema)) {
+    throw new GraphModelError("schema must be an object.");
+  }
   const normalized: { containment?: readonly string[]; nodeTitleAttributes?: readonly string[] } = {};
   if (schema.containment !== undefined) {
     if (!Array.isArray(schema.containment)) {
@@ -554,8 +561,18 @@ function normalizeSchema(schema: GraphSchema | GraphSchemaJson): GraphSchema {
  * @throws {@link GraphModelError} if validation fails.
  */
 export function createGraphSnapshot(input: GraphSnapshotJson): GraphSnapshot {
+  if (!isRecord(input)) {
+    throw new GraphModelError("Graph snapshot input must be an object.");
+  }
+  if (!Array.isArray(input.nodes)) {
+    throw new GraphModelError("Graph snapshot nodes must be an array.");
+  }
+  if (!Array.isArray(input.edges)) {
+    throw new GraphModelError("Graph snapshot edges must be an array.");
+  }
+
   const schemaVersion = validateSchemaVersion(input.schemaVersion);
-  const schema = input.schema ? normalizeSchema(input.schema) : undefined;
+  const schema = input.schema !== undefined ? normalizeSchema(input.schema) : undefined;
   const nodes = buildItemMap(input.nodes, normalizeNode, "node");
   const edges = buildItemMap(input.edges, normalizeEdge, "edge");
 
@@ -657,7 +674,10 @@ function parseAddedItems<T, U extends { id: string }>(
   itemTypeName: string
 ): U[] {
   const result: U[] = [];
-  if (items) {
+  if (items !== undefined) {
+    if (!Array.isArray(items)) {
+      throw new GraphModelError(`added ${itemTypeName}s must be an array.`);
+    }
     const ids = new Set<string>();
     for (let i = 0; i < items.length; i++) {
       const item = normalize(items[i]);
@@ -676,7 +696,10 @@ function parseRemovedItems(
   itemTypeName: string
 ): string[] {
   const result: string[] = [];
-  if (items) {
+  if (items !== undefined) {
+    if (!Array.isArray(items)) {
+      throw new GraphModelError(`removed ${itemTypeName}s must be an array.`);
+    }
     const ids = new Set<string>();
     for (let i = 0; i < items.length; i++) {
       const id = items[i];
@@ -702,6 +725,9 @@ function parseRemovedItems(
  * @throws {@link GraphModelError} if duplicate IDs or unsupported `schemaVersion` are encountered.
  */
 export function createGraphDiff(input: GraphDiffJson): GraphDiff {
+  if (!isRecord(input)) {
+    throw new GraphModelError("Graph diff input must be an object.");
+  }
   const schemaVersion = validateSchemaVersion(input.schemaVersion);
   const addedNodes = parseAddedItems(input.addedNodes, normalizeNode, "node");
   const addedEdges = parseAddedItems(input.addedEdges, normalizeEdge, "edge");
@@ -909,6 +935,9 @@ export function invertGraphDiff(base: GraphSnapshot, diff: GraphDiff): GraphDiff
 }
 
 function normalizeNode(node: GraphNodeJson): GraphNode {
+  if (!isRecord(node)) {
+    throw new GraphModelError("Node entry must be an object.");
+  }
   assertNonEmptyString(node.id, "node.id");
 
   return Object.freeze({
@@ -919,6 +948,9 @@ function normalizeNode(node: GraphNodeJson): GraphNode {
 }
 
 function normalizeEdge(edge: GraphEdgeJson): GraphEdge {
+  if (!isRecord(edge)) {
+    throw new GraphModelError("Edge entry must be an object.");
+  }
   assertNonEmptyString(edge.id, "edge.id");
   assertNonEmptyString(edge.source, `edge "${edge.id}" source`);
   assertNonEmptyString(edge.target, `edge "${edge.id}" target`);
@@ -933,6 +965,9 @@ function normalizeEdge(edge: GraphEdgeJson): GraphEdge {
 }
 
 function freezeTags(tags: readonly string[] = []): readonly string[] {
+  if (!Array.isArray(tags)) {
+    throw new GraphModelError("tags must be an array of non-empty strings.");
+  }
   const result: string[] = [];
   for (let i = 0; i < tags.length; i++) {
     const tag = tags[i];
@@ -954,6 +989,9 @@ function assertStringLength(value: string, fieldName: string): string {
 function freezeAttributes(
   attributes: Readonly<Record<string, AttributeValue>> = {},
 ): AttributeMap {
+  if (!isRecord(attributes)) {
+    throw new GraphModelError("attributes must be a plain object.");
+  }
   // Use a null-prototype object to prevent prototype pollution via keys like "__proto__".
   const validatedAttributes: Record<string, AttributeValue> = Object.create(null);
 
