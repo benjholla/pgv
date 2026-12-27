@@ -137,4 +137,13 @@ examples/
 
 ## Package Notes
 
-The package is configured for ESM publishing with generated TypeScript declarations. The current package name is `@pgv/graph-core`; update the scope before publishing if your npm organization uses a different name.
+The package is configured for ESM publishing with generated TypeScript declarations and clean subpath exports:
+
+- `@pgv/graph-core` — Full browser/bundler barrel (`model`, `layout`, `renderer`).
+- `@pgv/graph-core/model` — Pure, DOM-free immutable graph model, diff engine, and `serializeJsonForHtml` (safe for Node.js, MCP servers, and workers).
+- `@pgv/graph-core/layout` — Pure, DOM-free vertical layout and orthogonal edge routing.
+- `@pgv/graph-core/renderer` — Interactive DOM/SVG `GraphView` renderer.
+- `@pgv/graph-core/style.css` — Base light/dark stylesheet.
+- `@pgv/graph-core/standalone` (`dist/standalone/pgv-bundle.js`) — Self-contained IIFE bundle with inlined CSS (`window.pgv`, `PGV_STYLE_CSS`, `injectStyles`) for Jupyter notebooks, VS Code webviews, and HTML/MCP embeds.
+
+The current package name is `@pgv/graph-core`; update the scope before publishing if your npm organization uses a different name.

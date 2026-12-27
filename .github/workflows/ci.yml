@@ -33,6 +33,15 @@ jobs:
       - name: Typecheck
         run: pnpm run typecheck
 
+      - name: Build package & standalone bundle
+        run: pnpm run build
+
+      - name: Verify package exports (Node ESM & standalone bundle)
+        run: pnpm run test:packaging
+
+      - name: Verify API docs generation
+        run: pnpm run docs
+
       - name: Run unit tests
         run: pnpm run test
 

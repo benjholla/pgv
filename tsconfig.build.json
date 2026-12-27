@@ -13,6 +13,7 @@
   ],
   "exclude": [
     "examples",
-    "dist"
+    "dist",
+    "src/standalone.ts"
   ]
 }
