@@ -120,10 +120,14 @@ After starting the backend, fetch from: `http://localhost:8080/api/graphs/cfg-ma
 
 ```text
 src/
-  model.ts        Immutable graph and JSON transport types
-  layout.ts       Frontend-owned vertical layout
-  renderer.ts     HTML nodes + SVG edges renderer
+  model.ts        Immutable graph, diff engine, schema versioning, and XCSG_SCHEMA preset
+  layout.ts       Frontend-owned vertical layout and orthogonal edge routing
+  renderer.ts     GraphView lifecycle and orchestration entrypoint
+  renderer/       Focused internal modules (controls, dom, elements, export, minimap, pan-zoom, search, smart-view, types)
+  standalone.ts   Standalone bundle entrypoint with inlined CSS helpers
   style.css       Base graph visualization theme
+
+schemas/          Draft 2020-12 JSON Schemas and XCSG preset JSON
 
 examples/
   vite-blog/                Static blog post frontend demo
@@ -131,7 +135,6 @@ examples/
   vite-static-history/      Static demo showcasing graph diff history navigation
   vite-dynamic/             Dynamic demo fetching from backend
   spring-boot-producer/     Backend JSON producer demo
-
 ```
 </details>
 
