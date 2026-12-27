@@ -135,3 +135,51 @@ describe("edgeEndpoints memoization and complex program-analysis topologies", ()
   });
 });
 
+describe("verticalLayout containment consistency", () => {
+  const compoundGraph = createGraphSnapshot({
+    schema: { containment: ["contains"] },
+    nodes: [{ id: "cls" }, { id: "m1" }, { id: "m2" }],
+    edges: [
+      { id: "c1", source: "cls", target: "m1", tags: ["contains"] },
+      { id: "c2", source: "cls", target: "m2", tags: ["contains"] },
+      { id: "call", source: "m1", target: "m2", tags: ["call"] },
+    ],
+  });
+
+  it("honors schema.containment without requiring options.containmentTags", () => {
+    const layout = verticalLayout(compoundGraph, { collapsedNodes: new Set(["cls"]) }, { containment: ["contains"] });
+    // Collapsed parent hides children and ignores containment edges for routing
+    expect(layout.positions.has("cls")).toBe(true);
+    expect(layout.positions.has("m1")).toBe(false);
+    expect(layout.positions.has("m2")).toBe(false);
+    expect(layout.edgeRouting?.has("c1")).toBe(false);
+    expect(layout.edgeRouting?.has("c2")).toBe(false);
+    expect(layout.nodeSizes?.get("cls")?.height).toBe(36);
+  });
+
+  it("honors options.containmentTags without requiring schema parameter", () => {
+    const schemaless = createGraphSnapshot({
+      nodes: [{ id: "cls" }, { id: "m1" }, { id: "m2" }],
+      edges: [
+        { id: "c1", source: "cls", target: "m1", tags: ["contains"] },
+        { id: "c2", source: "cls", target: "m2", tags: ["contains"] },
+        { id: "call", source: "m1", target: "m2", tags: ["call"] },
+      ],
+    });
+    const layout = verticalLayout(schemaless, { containmentTags: new Set(["contains"]) });
+    expect(layout.hierarchy).toBeDefined();
+    expect(layout.positions.has("cls")).toBe(true);
+    expect(layout.nodeSizes?.has("cls")).toBe(true);
+    expect(layout.edgeRouting?.has("c1")).toBe(false);
+  });
+
+  it("inherits graph.schema.containment when schema arg is omitted, and lets explicit schema={} override", () => {
+    const inherited = verticalLayout(compoundGraph);
+    expect(inherited.hierarchy).toBeDefined();
+    expect(inherited.edgeRouting?.has("c1")).toBe(false);
+
+    const overridden = verticalLayout(compoundGraph, {}, {});
+    expect(overridden.hierarchy).toBeUndefined();
+    expect(overridden.edgeRouting?.has("c1")).toBe(true);
+  });
+});

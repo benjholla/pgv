@@ -261,7 +261,18 @@ export function verticalLayout(
   options: VerticalLayoutOptions = {},
   schema?: GraphSchema
 ): LayoutSnapshot {
-  const config = { ...DEFAULT_VERTICAL_LAYOUT, ...options };
+  const effectiveSchema = schema ?? graph.schema;
+  const containmentTags = new Set<string>(options.containmentTags ?? []);
+  if (effectiveSchema?.containment) {
+    for (const tag of effectiveSchema.containment) {
+      containmentTags.add(tag);
+    }
+  }
+  const config: Required<VerticalLayoutOptions> = {
+    ...DEFAULT_VERTICAL_LAYOUT,
+    ...options,
+    containmentTags,
+  };
   const { nodeIds, parentNodes } = identifyCompoundNodes(graph, config);
   const { outgoing, incoming, edgeOutgoing, edgeIncoming } = buildAdjacencyLists(graph, nodeIds, parentNodes, config);
 
@@ -272,7 +283,7 @@ export function verticalLayout(
 
   const edgeRouting = computeEdgeRoutingHints(graph, edgeOutgoing, edgeIncoming, config);
 
-  const { hierarchy, width: finalWidth, height: finalHeight } = computeCompoundNodeBounds(graph, schema, positions, nodeSizes, width, height, config);
+  const { hierarchy, width: finalWidth, height: finalHeight } = computeCompoundNodeBounds(graph, positions, nodeSizes, width, height, config);
 
   return Object.freeze({
     positions,
@@ -1444,7 +1455,6 @@ function computeEdgeRoutingHints(
 
 function computeCompoundNodeBounds(
   graph: GraphSnapshot,
-  schema: GraphSchema | undefined,
   positions: Map<string, Point>,
   nodeSizes: Map<string, Size>,
   baseWidth: number,
@@ -1462,12 +1472,9 @@ function computeCompoundNodeBounds(
   let minParentX = Infinity;
   let minParentY = Infinity;
 
-  if (schema?.containment && schema.containment.length > 0) {
+  if (config.containmentTags.size > 0) {
     hasHierarchy = true;
-
-    const containmentSet = config.containmentTags.size > 0
-      ? config.containmentTags
-      : new Set(schema.containment);
+    const containmentSet = config.containmentTags;
 
     for (const edge of graph.edges.values()) {
       if (isContainmentEdge(edge, containmentSet)) {
