@@ -1,77 +1,96 @@
 # Architecture Overview
 
-The Property Graph Viewer (PGV) is an embeddable, interactive frontend library designed to visualize immutable, attributed, compound graphs. While the nature of the rendered graphs is agnostic this library was developed specifically to handle layout and rendering requiments common to program-analysis (software) graphs. Built with TypeScript and adhering to an MIT open-source philosophy, the system cleanly decouples the logical graph models from mathematical layout calculations and DOM/SVG rendering. This modular architecture allows PGV to process complex topological structures—such as static call graphs and execution paths—without locking the host application into a specific transport layer.
+The Property Graph Viewer (`@pgv/graph-core`) is an embeddable, interactive TypeScript library for visualizing immutable, attributed, compound directed graphs. While the data model and renderer are domain-agnostic, the layout and routing heuristics are tuned for the topological structures common in program-analysis graphs (such as control-flow graphs, call graphs, and execution traces).
+
+The library separates logical graph snapshots, pure geometric layout, and interactive DOM/SVG rendering into distinct layers with no built-in network or transport layer. Host integrations (such as VS Code extensions, Jupyter notebooks, MCP Apps, or web applications) live outside this repository and supply their own transport (HTTP, WebSockets, `postMessage`, etc.).
+
+This document explicitly distinguishes between:
+- **Implemented Architecture** — modules, data structures, algorithms, and APIs currently shipped in this repository.
+- **Design Rationale** — why key architectural boundaries and algorithms were chosen.
+- **External Integrations & Future Design Directions** — out-of-repo integrations and unimplemented ideas that are *not* part of the current implementation.
 
 ---
 
-### File Summaries & Key Capabilities
+## Implemented Architecture
 
-#### 1. Core API (`index.ts`)
+### 1. Public Entrypoints & Packaging (`src/index.ts`, `src/standalone.ts`, `schemas/`)
 
-This file acts as the public contract for the library, exposing a minimal and highly curated API surface.
+- **Curated Barrel (`src/index.ts`):** Re-exports the public data models (`GraphSnapshot`, `GraphDiff`, `GraphSchema`, `XCSG_SCHEMA`, `mergeSchemas`, `CURRENT_SCHEMA_VERSION`, `serializeJsonForHtml`), layout primitives (`verticalLayout`, `edgeEndpoints`, `LayoutSnapshot`), and the `GraphView` renderer and option/state types. Internal utilities are marked `@internal` and omitted from `src/index.ts`.
+- **Subpath Exports (`package.json`):** Exposes clean ESM entrypoints so headless runtimes (Node.js, MCP servers, workers) can import `@pgv/graph-core/model` and `@pgv/graph-core/layout` without any DOM dependency, while browser hosts can import `@pgv/graph-core`, `@pgv/graph-core/renderer`, and `@pgv/graph-core/style.css`.
+- **Standalone Bundle (`src/standalone.ts` → `dist/standalone/pgv-bundle.js`):** Bundles the full library as a self-contained IIFE exposing `window.pgv` alongside `PGV_STYLE_CSS` and an idempotent `injectStyles(target?: Document | ShadowRoot)` helper for notebooks, webviews, and HTML embeds.
+- **Formal Wire Schemas (`schemas/`):** Ships self-contained Draft 2020-12 JSON Schemas (`graph-snapshot.schema.json`, `graph-diff.schema.json`, `graph-schema.schema.json`) and the Atlas/XCSG preset (`presets/xcsg.json`).
 
-* **Agnostic Integration:** It exclusively exports pure data models (`GraphSnapshot`, `GraphDiff`), mathematical layout types (`LayoutSnapshot`), and the `GraphView` renderer. By omitting transport-layer logic, the API requires the integration host (e.g., VSCode, Jupyter Notebooks) to inject its own communication pipe (like WebSockets or `postMessage`), ensuring maximum portability.
+### 2. Immutable Data Model (`src/model.ts`)
 
-#### 2. Immutable Data Model (`model.ts`)
+Provides the foundational graph and diff representations, enforcing strict immutability and structural invariants.
 
-This module provides the foundational mathematical representation of the graph, enforcing strict immutability and data safety.
+- **Producer-Defined String IDs & Deep Immutability:** Every `GraphNode` and `GraphEdge` is identified by a non-empty producer-assigned `id: string` stored in `ReadonlyMap<string, ...>`. All snapshots, diffs, nodes, edges, tag arrays, and attribute maps are deeply frozen via `Object.freeze()`.
+- **Tagged `AttributeValue` & Wire Versioning:** Attributes accept `string` and `boolean` directly and wrap numbers/binary data in `{ integer: number }`, `{ float: number }`, or `{ bytes: string }` to preserve cross-language numeric and binary fidelity. Bare JSON numbers are rejected with `GraphModelError`. Payloads support an optional `schemaVersion` (`CURRENT_SCHEMA_VERSION = 1`; omitted payloads default to `1`).
+- **Domain-Agnostic Schemas & Presets:** `GraphSchema` defines `containment` edge tags and `nodeTitleAttributes` without hardcoding any domain ontology in core. `XCSG_SCHEMA` and `mergeSchemas()` provide a low-friction preset for Atlas/XCSG graphs.
+- **Incremental Graph Diffs:** `createGraphDiff`, `applyGraphDiff` (applying removals before additions, supporting entity replacement within a single diff), and `invertGraphDiff` allow incremental updates and undo/redo history without mutating existing snapshots.
+- **Structural Invariant Validation:** `validateStructuralInvariants` enforces unique node/edge IDs, valid edge endpoints, and an iterative DFS check verifying that containment edges form a valid DAG (rejecting cycles with `GraphModelError`).
+- **Lossless Safe-Sink Security Boundary:** String and `bytes` values are never rewritten with lossy regexes (preserving source code syntax like `vector<object>`, `one = 0`, `expression(...)`, and base64 payloads). Instead, `src/model.ts` enforces DoS/integrity bounds (`MAX_STRING_LENGTH`, null-prototype `Object.create(null)` attribute maps, `Number.isSafeInteger`, `Number.isFinite`), provides `serializeJsonForHtml()` for `<script>` embedding, and relies on non-HTML DOM sinks in the renderer.
 
-* **Streaming Graph Diffs:** Exposes an `applyGraphDiff` engine to process incremental delta updates (handling removals before additions). This allows the frontend to ingest large sub-graphs without recalculating the entire logical state.
-* **Strict DAG Validation:** Utilizes a Depth-First Search (DFS) pass (`validateStructuralInvariants`) to verify that all containment tags form a perfect Directed Acyclic Graph (DAG). If a containment cycle is detected, it throws a strict model error to prevent infinite recursion downstream.
-* **Lossless Immutability & Safe-Sink XSS Defense:** All properties, nodes, edges, and snapshots are deeply frozen via `Object.freeze()`, attribute maps use null prototypes (`Object.create(null)`) to prevent prototype pollution, and string lengths and numeric wrappers are strictly validated against DoS and non-finite values. Rather than mutating strings with lossy regexes in the data model (which corrupts program-analysis syntax like `vector<object>`, `one = 0`, `expression(...)`, and base64 `bytes`), XSS prevention is enforced at the rendering and embedding boundaries: `renderer.ts` writes all untrusted graph data exclusively through non-HTML DOM sinks (`textContent`, `dataset`, normalized `tagToClassName` CSS classes, and SVG `<text>.textContent`), and `serializeJsonForHtml` safely escapes `<`, `>`, `&`, and line separators for inline HTML `<script>` embedding.
-* **Byte Array Escape Hatch:** Disjoint union types for attributes explicitly support raw byte arrays and strict numerical types, bypassing JavaScript floating-point ambiguity to maintain pristine source correspondence with the backend.
+### 3. Geometric Layout Engine (`src/layout.ts`)
 
-#### 3. Geometric Layout Engine (`layout.ts`)
+Computes deterministic hierarchical geometry completely independently of the DOM.
 
-This module handles all vertical hierarchical layout math, operating completely independently of the visual rendering layer.
+- **Stateless Deterministic Pipeline (`verticalLayout`):** Given the same `GraphSnapshot`, `VerticalLayoutOptions`, and `GraphSchema`, `verticalLayout` always returns the exact same `LayoutSnapshot` (positions, sizes, compound hierarchy, and edge routing hints).
+- **Cycle Breaking & Longest-Path Layering (`assignVerticalDepths`):** Runs an iterative DFS pass to temporarily ignore back-edges and break cycles, then uses Kahn's algorithm to assign each node its longest-path vertical depth layer.
+- **Deterministic Layer Ordering (`groupByDepth`):** Orders nodes in the first layer lexicographically by ID, and orders subsequent layers using a barycenter heuristic over incoming neighbor positions in earlier layers with lexicographical ID (`localeCompare`) tie-breaking.
+- **Compound Hierarchy & Collapse (`identifyCompoundNodes`, `computeCompoundNodeBounds`, `getHiddenNodes`):** Groups children under containment parents defined by `schema.containment` / `containmentTags`, hides descendants of `collapsedNodes`, and computes bottom-up bounding boxes for compound containers.
+- **A* Orthogonal Edge Routing (`routeEdgeOrthogonal`, `edgeEndpoints`):** Builds a symmetric obstacle grid from node bounding boxes (including both horizontal and vertical node centerlines) and runs A* search backed by a module-scoped binary `RouteMinHeap` with direction-change penalties and `EdgeRoutingHint` endpoint staggering.
 
-* **Kahn + DFS Pipeline:** Computes hierarchical ranks using a two-step topological sort. An iterative DFS pass temporarily prunes back-edges (breaking cycles), allowing an implementation of Kahn’s algorithm to determine the vertical depth layers based on the longest paths.
-* **A* Orthogonal Routing:** To calculate boundary joints and edge paths, it generates a dynamic grid based on node bounding boxes and utilizes an A* search algorithm (`routeEdgeOrthogonal`). By penalizing direction changes, the engine guarantees edges route efficiently through negative space rather than piercing the text of basic blocks.
-* **Topological Determinism:** Rather than relying on CSS animations to mask layout jumps, `applyPreviousLayoutHints` calculates the horizontal averages of incoming/outgoing branches from previous layout states. By breaking ties with lexicographical ID sorting, it guarantees mathematically reproducible layouts that preserve the user's mental map between states.
+### 4. Interactive DOM/SVG Renderer (`src/renderer.ts` and `src/renderer/*`)
 
-#### 4. DOM/SVG Renderer (`renderer.ts`)
+Mounts a `LayoutSnapshot` into an interactive browser view. `src/renderer.ts` owns the `GraphView` class lifecycle and coordinates 9 focused internal modules under `src/renderer/`:
 
-The visual workhorse that mounts the mathematical layout into the browser DOM.
+- `src/renderer/types.ts` — Exported option, state, viewport, export, and context-menu interfaces.
+- `src/renderer/dom.ts` — SVG/DOM creation helpers, `tagToClassName`, `attributeToText`, domain-agnostic `getNodeTitle`, and dropdown menu keyboard/dismissal helpers.
+- `src/renderer/elements.ts` — Hybrid HTML/SVG node and edge rendering (`renderNodes`, `defaultNodeContent`, `renderEdges`).
+- `src/renderer/pan-zoom.ts` — Pure viewport math (`computeZoomViewport`, `computeFitViewport`, `computeFocusElementViewport`) and mouse/wheel/touch pan-zoom event wiring.
+- `src/renderer/minimap.ts` — Canvas minimap rendering, viewport indicator updates, and minimap drag/wheel navigation.
+- `src/renderer/search.ts` — Search modes (ID, tag, attribute key/value, exact/case-sensitive/regex), result traversal, preview counting, and search UI.
+- `src/renderer/controls.ts` — Toolbar controls, dropdown menus, theme toggle, fullscreen toggle, and history panel UI.
+- `src/renderer/smart-view.ts` — Smart View traversal controls (`smartView` options and `onSmartTraversal` host callback).
+- `src/renderer/export.ts` — Snapshot JSON serialization (`buildExportJson`), theme-preserving SVG/PNG/JPEG capture via `html-to-image` (`exportGraphImage`), and download/`onExport` dispatch.
 
-* **Hybrid DOM/SVG Execution:** Graph nodes are rendered as native HTML `div` elements, enabling crisp text rendering and native truncation, while edges are routed into an underlying `<svg>` layer. Nodes are nested directly within parent boundaries in the DOM, allowing the browser's composite layer to handle compound dragging natively.
-* **Time-Travel History:** Interactions are non-destructive. As `GraphDiff` streams arrive, previous snapshots are cached in a history array, allowing users to step backward and forward through their graph exploration seamlessly.
-* **Custom Event Tracking:** Implements hardware-accelerated pinch-to-zoom, interactive minimaps, and semantic search filtering (via element IDs, tags, or attributes).
-* **Inline CSS Exportation:** Resolves common canvas-export bugs by dynamically calculating and inlining CSS custom properties directly onto the DOM elements before executing image downloads, ensuring the UI theme is preserved perfectly in exported assets.
+Key renderer mechanisms:
+- **Hybrid HTML/SVG Layers:** Leaf and compound nodes render as native HTML `<div>` elements (with child nodes nested inside parent `.pgv-compound-node` elements using parent-relative `translate(...)` coordinates), while edges render into an underlying `<svg class="pgv-edge-layer">` with wide transparent `.pgv-edge-hitarea` paths for forgiving click targeting.
+- **FLIP Transitions:** Incremental updates (`applyDiff`, collapse/expand, history navigation) animate retained nodes smoothly using DOM FLIP (First, Last, Invert, Play) transforms and `.entering` / `.exiting` opacity transitions, while keeping `verticalLayout` pure and stateless.
+- **Diff-Replay History:** `GraphView` retains the pre-history base snapshot (`#preHistoryGraph`) and a bounded list of `{ diff: GraphDiff }` entries (`#history`), replaying diffs forward when stepping backward/forward through history.
+- **Multi-Instance & Shadow DOM Isolation:** Generated DOM IDs are scoped per `GraphView` instance (`pgv-<n>`), listeners and observers are torn down cleanly in `destroy()` via `AbortController`, and active/fullscreen/outside-click lookups use `getRootNode()` and `composedPath()`.
+- **Programmatic Host APIs:** Exposes camera methods (`getViewport`, `setViewport`, `fitToView`, `resetView`, `focusNode`, `focusEdge`, `onViewportChange`), state APIs (`getGraph`, `getLayout`, `getSelection`, in-place `setSelection`, `getCollapsedNodes`, `setCollapsedNodes`, `onCollapseChange`), reactive theming (`theme: "auto" | "light" | "dark"`, `getTheme`, `setTheme`), `ResizeObserver` / `onResize`, interaction callbacks (`onNodeClick`, `onNodeDoubleClick`, `onEdgeClick`, `onEdgeDoubleClick`, `onContextMenu`), and sandbox-friendly export hooks (`exportJson`, `exportImage`, `onExport`, `controls` visibility flags).
+- **Theme-Preserving Image Export:** Before invoking `html-to-image` (`toSvg`, `toPng`, `toJpeg`), `exportGraphImage` reads computed `--pgv-*` CSS variables from the container and temporarily inlines resolved styles onto functional node/edge layers so cloned exports retain the active theme, then restores original inline styles in a `finally` block.
 
-#### 5. Presentation Layer (`style.css`)
+### 5. Presentation Layer (`src/style.css`)
 
-Provides a highly polished, responsive stylesheet with built-in dark-mode support and hardware-accelerated transitions.
-
-* **Visual Compromises:** Avoids edge-routing illusions by anchoring color mappings via an inset `box-shadow` strictly in the header of compound nodes, preserving the clarity of execution paths.
-* **Absolute Coordinate Preservation:** Nodes utilize absolute positioning (`top: 0; left: 0`) dictated entirely by the TypeScript layout math. Standard borders are simulated via `box-shadow` to prevent the browser's box-model from interfering with the bottom-up bounding box coordinate system.
-* **Hit Detection:** Generates a thick, invisible SVG hit area directly over the active edge paths to ensure user clicks trigger selection states effortlessly without requiring pixel-perfect mouse precision.
+- **CSS Custom Property Theming:** All colors, shadows, and dimensions are driven by `--pgv-*` custom properties on `.pgv-graph-view`, with built-in light, dark (`.pgv-dark`), and `@media (prefers-color-scheme: dark)` rules and straightforward host token mapping (e.g., `--vscode-*` or `--jp-*`).
+- **Container-Query Responsiveness:** Uses `container-type: inline-size` and `@container (max-width: 640px)` rules so narrow sidebars, notebook cells, and split panes adapt independently of the browser window width.
+- **Coordinate-Preserving Compound Borders:** Compound containers (`.pgv-compound-node`) use `border: none` and simulate borders with inset `box-shadow` so child `translate(...)` coordinates align cleanly with the layout engine's bounding boxes; `:focus-visible` rules restate base and inset shadows to preserve those borders.
+- **Safe-Sink Styling Hooks:** Semantic graph tags are normalized into `tag-*` CSS classes via `tagToClassName()` and scoped under `.pgv-graph-node` / `.pgv-graph-edge`.
 
 ---
 
-### Algorithm & Design Choices (Literature Context)
+## Design Rationale
 
-* **Sugiyama Framework & Kahn's Algorithm:** The vertical layout engine heavily utilizes the standard layered graph drawing approach (Sugiyama framework). Your choice to use Kahn's algorithm for rank assignment, combined with iterative DFS cycle breaking, aligns perfectly with classical directed graph literature for optimizing vertical flow.
-* **A* Pathfinding for Orthogonal Edge Routing:** Most standard open-source layout engines use simple splines or bezier curves, resulting in messy "hairball" intersections. Implementing a custom A* pathfinding algorithm over a generated obstacle grid directly mirrors the premium orthogonal routing techniques seen in high-end commercial libraries like yWorks.
-* **FLIP Animations to Maintain Deterministic Graph Rendering:** To guarantee absolute topological determinism, the layout engine operates as a mathematically pure, stateless function. Visual continuity during incremental updates is delegated entirely to the DOM rendering layer using hardware-accelerated FLIP (First, Last, Invert, Play) animations. This ensures that the layout output is strictly reproducible regardless of the order in which graph diffs are applied—meaning reloading a saved snapshot of the graph will always produce the exact same rendering.
+- **Sugiyama-Style Layering + Kahn's Algorithm:** Combining iterative DFS back-edge breaking with longest-path Kahn's layering gives clean top-to-bottom control-flow readability even in cyclic program graphs, while barycenter ordering + lexicographical ID tie-breaking guarantees deterministic output.
+- **A* Pathfinding for Orthogonal Edge Routing:** Routing over a symmetric obstacle grid with direction-change penalties avoids curved-edge "hairballs" and prevents edges from cutting across node text.
+- **Stateless Layout + DOM FLIP Animations:** Keeping `verticalLayout` stateless ensures that reloading any saved snapshot always reproduces the exact same geometry regardless of diff arrival order, while FLIP animations in the renderer preserve the user's visual mental map across incremental transitions.
+- **Safe-Sink XSS Defense:** Escaping at HTML/DOM boundaries instead of mutating strings in `src/model.ts` avoids both bypassable regex sanitization and corruption of valid source-code expressions in graph attributes.
+
 ---
 
-### Roadmap & Future Integrations
+## External Integrations & Future Design Directions (Not Implemented in Core)
 
-The immediate roadmap focuses on integrating the frontend layout engine with heavy-lifting backend analysis tools and host environments.
+The items below are **not** implemented in `@pgv/graph-core` today; they are documented here to preserve architectural intent without conflating plans with existing code:
 
-1. **Backend Synchronization via `GlobalGraph**`
-* Transition from rendering mock static files to aggressively hydrating the custom Java `GlobalGraph` structures dynamically from parsed `.dgb` files.
-* The backend will maintain total semantic context (e.g., coloring loop headers) and pass those details to the frontend as schema style hints.
+### External Host Integrations (Separate Repositories)
+- **Jupyter Notebook Widgets** (e.g., `ipywidgets` / standalone bundle embedding over Jupyter comms, maintained in dedicated notebook integration repositories).
+- **VS Code Extensions** (webview wrapper communicating with `GraphView` via `postMessage`, mapping `--vscode-*` theme tokens and bridging source-correspondence navigation).
+- **MCP Apps & Backend Producers** (LLM tool definitions validating against `schemas/*.schema.json` and graph analysis backends streaming `GraphSnapshotJson` / `GraphDiffJson`).
 
-2. **Schema Anchor Hints**
-* Implementing `anchorHint` metadata into the JSON schema so the Java backend can force terminal leaf nodes (like early returns) to drop to the maximum available hierarchical rank, maintaining symmetrical bottom-up bounding boxes without injecting fake "master exit" nodes into the topology.
-
-3. **VSCode Integration (Source Correspondence)**
-* Building a VSCode Extension wrapper that leverages the `GraphView` API via `postMessage`.
-* Enabling n-step forward and m-step reverse call graph traversals triggered directly by clicking source code lines. The `AttributeValue` byte array escape hatch will map specific frontend graph nodes back to precise IDE line numbers for bidirectional navigation.
-
-4. **Jupyter Notebook Widget Integration**
-* Developing an `ipywidgets` integration over a WebSocket Comm channel, ensuring data scientists can pipe reproducible, deterministic graph slices directly into notebook cells.
-
-5. **External Selection API**
-* Finalizing the programmatic API methods (`getSelection`, `setSelection`) so host applications can manipulate the blue glowing focus states directly from external UI panels or command lines.
+### Potential Future Core Design Ideas (Unimplemented)
+- **Schema Anchor Hints:** Optional schema metadata (e.g., pinning terminal exit nodes to the maximum vertical rank) without injecting synthetic nodes into the graph topology.
+- **Viewport Virtualization / Culling:** Skipping or deferring off-screen DOM/SVG work for very large graphs.
+- **Additional Layout Engines:** Alternative pure layout functions producing `LayoutSnapshot` (e.g., horizontal or radial layouts) pluggable via `GraphViewOptions.layout`.

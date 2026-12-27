@@ -20,28 +20,28 @@ By representing graphs as strictly immutable snapshots, and explicitly separatin
 It intentionally delegates heavy algorithmic graph analysis to backends, acting strictly as a high-performance presentation workspace where users can navigate, pan, zoom, search, and visually compare snapshots.
 
 ## Architecture Overview
-The architecture is designed as a strict, unidirectional pipeline:
+The implemented core pipeline is unidirectional and pure from data to geometry:
 
 ```mermaid
 flowchart LR
-    JSON[JSON Data] --> Snapshot[Graph Snapshot]
-    Snapshot --> Projection[Projection]
-    Projection --> Layout[Layout]
-    Layout --> Render[View Rendering]
+    JSON[JSON Data] --> Snapshot[GraphSnapshot]
+    Snapshot --> Layout[LayoutSnapshot]
+    Layout --> Render[GraphView]
+    Diff[GraphDiff] -. incremental update .-> Snapshot
 ```
-- **Graph Snapshot**: Immutable storage of nodes and edges (pure data).
-- **Projection**: Derives alternate views (e.g., hiding subsets of nodes).
-- **Layout**: Assigns geometry without altering graph logic.
-- **View Rendering**: Interprets layout geometry and graph data into DOM nodes and SVG, managing its own transient view state (like pan/zoom/selection).
+- **GraphSnapshot (`src/model.ts`)**: Immutable, validated storage of nodes, edges, and optional `GraphSchema` (pure data). Incremental updates arrive as `GraphDiff`s via `applyGraphDiff`.
+- **LayoutSnapshot (`src/layout.ts`)**: Pure, deterministic geometric layout and orthogonal edge routing (including compound containment hierarchy and collapsed subgraphs) without mutating graph logic.
+- **GraphView (`src/renderer.ts`, `src/renderer/*`)**: Renders layout geometry and graph data into hybrid HTML/SVG, managing transient UI state (pan/zoom, selection, search, diff history, minimap, FLIP animations). Host applications can supply subgraph projections or respond to `onSmartTraversal` callbacks externally.
 
 ## Public APIs
 
-The `@pgv/graph-core` package exposes several core models:
+The `@pgv/graph-core` package exposes focused primitives across model, layout, and rendering:
 
-- `GraphSnapshot`: An immutable snapshot of a graph (nodes and edges).
-- `LayoutSnapshot`: An immutable snapshot of computed layout geometry.
-- `GraphView`: The primary class used to render and interact with a `GraphSnapshot`.
-- `GraphDiff`: Represents an incremental change (additions and removals) between two graph states.
+- `GraphSnapshot` / `createGraphSnapshot` / `graphSnapshotToJson`: Immutable graph snapshots and JSON serialization.
+- `GraphDiff` / `createGraphDiff` / `applyGraphDiff` / `invertGraphDiff`: Incremental graph deltas and reversible updates.
+- `GraphSchema` / `XCSG_SCHEMA` / `mergeSchemas`: Domain presentation semantics (containment tags and node title attribute lookup).
+- `LayoutSnapshot` / `verticalLayout` / `edgeEndpoints`: Stateless hierarchical layout and orthogonal edge routing.
+- `GraphView`: Interactive DOM/SVG renderer with programmatic camera, selection, collapse, theme, and export APIs.
 
 For full details, generate the TypeDoc API reference via `pnpm run docs` or explore the exported definitions in `src/index.ts`.
 
@@ -89,7 +89,7 @@ view.setGraph(graph);
 <details>
 <summary><b>Contributing & Development</b></summary>
 
-Please see [CONTRIBUTING.md](CONTRIBUTING.md) for details on our code of conduct, development environment setup, and the process for submitting pull requests to us.
+Please see [CONTRIBUTING.md](CONTRIBUTING.md) for environment setup, verification commands (`typecheck`, `test`, `test:packaging`, `test:e2e`, `build`, `docs`), and pull request guidelines.
 
 ## Development & Examples
 
@@ -97,10 +97,10 @@ Please see [CONTRIBUTING.md](CONTRIBUTING.md) for details on our code of conduct
 | :--- | :--- |
 | `pnpm run docs` | Generate the full HTML API documentation (using TypeDoc) in `docs/` |
 | `pnpm run dev:static` | Run the static Vite frontend demo |
-| `pnpm run dev:blog` | Run the static Vite blog frontend demo |
+| `pnpm run dev:blog` | Run the multi-instance static Vite blog demo |
 | `pnpm run dev:static-history` | Run the static history diff demo |
-| `pnpm run dev:backend &` | Run the Spring Boot graph producer example (or use `mvn -f examples/spring-boot-producer/pom.xml spring-boot:run`) |
-| `pnpm run dev:dynamic &` | Run the Dynamic Vite demo (requires backend to be running) |
+| `pnpm run dev:backend` | Install `examples/pgv-exporter` and start the Spring Boot graph producer example |
+| `pnpm run dev:dynamic` | Run the dynamic Vite demo (requires `dev:backend` running in another terminal) |
 
 After starting the backend, fetch from: `http://localhost:8080/api/graphs/cfg-main`
 
@@ -109,10 +109,12 @@ After starting the backend, fetch from: `http://localhost:8080/api/graphs/cfg-ma
 <details>
 <summary><b>Features</b></summary>
 
-- **Pan and Zoom**: Interactive exploration with mouse or touch.
-- **Theming**: Built-in support for light, dark, and system themes.
-- **Customizable**: Control layers for zooming, panning, and theme toggling.
-- **Graph History**: Navigate backwards and forwards through snapshots via GraphDiffs.
+- **Pan, Zoom & Minimap**: Mouse, wheel, and pinch-to-zoom navigation with an interactive overview minimap.
+- **Compound Nodes**: Hierarchical containment rendering with expand/collapse toggles and hidden-element indicators.
+- **Search & Smart View**: Filter/cycle nodes and edges by ID, tag, or attribute (exact, case-sensitive, regex) and trigger host-backed smart traversals.
+- **Graph History & FLIP Transitions**: Step backward and forward through applied `GraphDiff`s with smooth FLIP layout animations.
+- **Theming & Isolation**: Built-in `light`, `dark`, and reactive `auto` themes via `--pgv-*` CSS custom properties, with per-instance DOM ID scoping and Shadow DOM support.
+- **Export & Host APIs**: Export SVG, PNG, JPEG, or JSON (with `onExport` hooks for sandboxed hosts) and drive camera, selection, collapse state, and theme programmatically.
 </details>
 
 <details>
@@ -120,6 +122,7 @@ After starting the backend, fetch from: `http://localhost:8080/api/graphs/cfg-ma
 
 ```text
 src/
+  index.ts        Public package barrel entrypoint
   model.ts        Immutable graph, diff engine, schema versioning, and XCSG_SCHEMA preset
   layout.ts       Frontend-owned vertical layout and orthogonal edge routing
   renderer.ts     GraphView lifecycle and orchestration entrypoint
@@ -130,11 +133,12 @@ src/
 schemas/          Draft 2020-12 JSON Schemas and XCSG preset JSON
 
 examples/
-  vite-blog/                Static blog post frontend demo
+  vite-blog/                Multi-instance static blog post frontend demo
   vite-static/              Static TypeScript frontend demo
   vite-static-history/      Static demo showcasing graph diff history navigation
   vite-dynamic/             Dynamic demo fetching from backend
-  spring-boot-producer/     Backend JSON producer demo
+  spring-boot-producer/     Spring Boot JSON producer demo
+  pgv-exporter/             Dependency-free Java JSON exporter used by spring-boot-producer
 ```
 </details>
 
