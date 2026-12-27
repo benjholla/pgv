@@ -9,6 +9,7 @@ import { isContainmentEdge, traverseDfs, type AttributeValue, type GraphEdge, ty
 import { toSvg, toPng, toJpeg } from "html-to-image";
 
 let markerIdSequence = 0;
+let viewInstanceSequence = 0;
 const PGV_VIEWPORT_CLASS = "pgv-viewport";
 
 function createSvgElement(tag: string, attrs: Record<string, string>, children: Element[] = []): SVGElement {
@@ -237,11 +238,13 @@ export class GraphView {
    */
   readonly container: HTMLElement;
 
+  readonly #instanceId: string = `pgv-${++viewInstanceSequence}`;
   readonly #schema: GraphSchema;
   #options: GraphViewOptions;
   #graph: GraphSnapshot | null = null;
   #layout: LayoutSnapshot | null = null;
   #viewportState: ViewportState = { x: 0, y: 0, scale: 1 };
+  #eventsAbortController: AbortController | null = null;
   #panZoomAbortController: AbortController | null = null;
   #currentTheme: "light" | "dark";
   #minimapOpen: boolean = false;
@@ -748,6 +751,9 @@ export class GraphView {
   destroy(): void {
     this.#graph = null;
     this.#layout = null;
+    this.#firstRender = true;
+    this.#eventsAbortController?.abort();
+    this.#eventsAbortController = null;
     this.#panZoomAbortController?.abort();
     this.#panZoomAbortController = null;
     this.#minimapResizeObserver?.disconnect();
@@ -763,12 +769,40 @@ export class GraphView {
     this.#searchAbortController?.abort();
     this.#searchAbortController = null;
 
+    this.#clearSelectionBtn = null;
+    this.#searchInputRef = null;
+    this.#searchKeyInputRef = null;
+    this.#updateSearchUI = null;
+
     this.container.replaceChildren();
   }
 
+  #getRootNode(): Document | ShadowRoot {
+    if (typeof this.container.getRootNode === "function") {
+      const root = this.container.getRootNode();
+      if (root instanceof Document || (typeof ShadowRoot !== "undefined" && root instanceof ShadowRoot)) {
+        return root;
+      }
+    }
+    return document;
+  }
+
+  #getActiveElement(): Element | null {
+    return this.#getRootNode().activeElement;
+  }
+
+  #getFullscreenElement(): Element | null {
+    const root = this.#getRootNode();
+    if ("fullscreenElement" in root && root.fullscreenElement != null) {
+      return root.fullscreenElement;
+    }
+    return document.fullscreenElement;
+  }
+
   #render(animate: boolean = false): void {
-    const activePlaceholder = document.activeElement && this.container.contains(document.activeElement) && document.activeElement.tagName === "INPUT" ? (document.activeElement as any).placeholder : null;
-    const activeCollapseToggleNodeId = document.activeElement && this.container.contains(document.activeElement) && document.activeElement.classList.contains("pgv-node-collapse-toggle") ? document.activeElement.closest<HTMLElement>(".pgv-graph-node, .pgv-compound-node")?.dataset.nodeId : null;
+    const activeElement = this.#getActiveElement();
+    const activePlaceholder = activeElement && this.container.contains(activeElement) && activeElement.tagName === "INPUT" ? (activeElement as HTMLInputElement).placeholder : null;
+    const activeCollapseToggleNodeId = activeElement && this.container.contains(activeElement) && activeElement.classList.contains("pgv-node-collapse-toggle") ? activeElement.closest<HTMLElement>(".pgv-graph-node, .pgv-compound-node")?.dataset.nodeId : null;
     if (!this.#graph || !this.#layout) {
       return;
     }
@@ -838,7 +872,7 @@ export class GraphView {
     // We append nodes first then edges in the DOM to ensure natural
     // keyboard tabbing order (nodes then edges) while keeping z-index
     // responsible for visual stacking.
-    const renderedNodes = renderNodes(graph, layout, this.#options, this.#collapsedNodes, this.#schema, (id) => this.#toggleNodeCollapse(id));
+    const renderedNodes = renderNodes(graph, layout, this.#options, this.#collapsedNodes, this.#schema, (id) => this.#toggleNodeCollapse(id), this.#instanceId);
     for (const node of renderedNodes) {
       if (node) stage.appendChild(node);
     }
@@ -1010,7 +1044,25 @@ export class GraphView {
       const nodeElements = root.querySelectorAll<HTMLElement>(".pgv-graph-node, .pgv-compound-node");
       for (let i = 0; i < nodeElements.length; i++) {
         if (nodeElements[i].dataset.nodeId === activeCollapseToggleNodeId) {
-          const toggle = nodeElements[i].querySelector<HTMLElement>(":scope > .pgv-node-collapse-toggle, :scope > .pgv-compound-node-header > .pgv-node-collapse-toggle, :scope > .pgv-node-header-collapsed > .pgv-node-collapse-toggle");
+          let toggle: HTMLElement | null = null;
+          const children = nodeElements[i].children;
+          for (let c = 0; c < children.length && !toggle; c++) {
+            const child = children[c] as HTMLElement;
+            if (child.classList.contains("pgv-node-collapse-toggle")) {
+              toggle = child;
+            } else if (
+              child.classList.contains("pgv-compound-node-header") ||
+              child.classList.contains("pgv-node-header-collapsed")
+            ) {
+              for (let h = 0; h < child.children.length; h++) {
+                const headerChild = child.children[h] as HTMLElement;
+                if (headerChild.classList.contains("pgv-node-collapse-toggle")) {
+                  toggle = headerChild;
+                  break;
+                }
+              }
+            }
+          }
           if (toggle) {
             toggle.focus();
           }
@@ -1068,7 +1120,7 @@ export class GraphView {
     const label = isKey ? `Search ${modeLabel} Key` : (isAttributeMode ? `Search ${modeLabel} Value` : `Search ${modeLabel}`);
     input.setAttribute("aria-label", label);
     input.setAttribute("role", "searchbox");
-    input.setAttribute("aria-controls", "pgv-search-results-info");
+    input.setAttribute("aria-controls", `${this.#instanceId}-search-results-info`);
     input.placeholder = `${label}...`;
     input.value = initialValue;
 
@@ -1146,7 +1198,7 @@ export class GraphView {
     dropdownBtn.setAttribute("aria-label", "Search mode");
     dropdownBtn.setAttribute("title", "Search mode");
     dropdownBtn.setAttribute("aria-haspopup", "menu");
-    dropdownBtn.setAttribute("aria-controls", "pgv-search-dropdown-menu");
+    dropdownBtn.setAttribute("aria-controls", `${this.#instanceId}-search-dropdown-menu`);
     dropdownBtn.setAttribute("aria-expanded", this.#searchDropdownOpen ? "true" : "false");
     const icons = { chevronDown: "M6 9l6 6 6-6" };
     dropdownBtn.appendChild(
@@ -1172,7 +1224,7 @@ export class GraphView {
     };
 
     const dropdownMenu = buildDropdownMenu({
-      menuId: "pgv-search-dropdown-menu",
+      menuId: `${this.#instanceId}-search-dropdown-menu`,
       isOpen: this.#searchDropdownOpen,
       options: SEARCH_MODES,
       currentValue: this.#searchMode,
@@ -1242,7 +1294,7 @@ export class GraphView {
 
     const info = document.createElement("div");
     info.className = "pgv-search-results-info";
-    info.id = "pgv-search-results-info";
+    info.id = `${this.#instanceId}-search-results-info`;
     info.setAttribute("aria-live", "polite");
     info.setAttribute("aria-atomic", "true");
 
@@ -1792,7 +1844,7 @@ export class GraphView {
       dropdownBtn.setAttribute("aria-label", "Select Download Format");
       dropdownBtn.setAttribute("title", "Select Download Format");
       dropdownBtn.setAttribute("aria-haspopup", "menu");
-      dropdownBtn.setAttribute("aria-controls", "pgv-download-dropdown-menu");
+      dropdownBtn.setAttribute("aria-controls", `${this.#instanceId}-download-dropdown-menu`);
       dropdownBtn.setAttribute("aria-expanded", this.#downloadDropdownOpen ? "true" : "false");
       dropdownBtn.appendChild(
         createSvgElement("svg", {
@@ -1830,7 +1882,7 @@ export class GraphView {
       }));
 
       const dropdownMenu = buildDropdownMenu({
-        menuId: "pgv-download-dropdown-menu",
+        menuId: `${this.#instanceId}-download-dropdown-menu`,
         isOpen: this.#downloadDropdownOpen,
         options: dropdownOptions,
         currentValue: this.#downloadFormat,
@@ -1960,7 +2012,7 @@ export class GraphView {
     dropdownBtn.setAttribute("aria-label", "Select Graph Type");
     dropdownBtn.setAttribute("title", "Select Graph Type");
     dropdownBtn.setAttribute("aria-haspopup", "menu");
-    dropdownBtn.setAttribute("aria-controls", "pgv-smart-dropdown-menu");
+    dropdownBtn.setAttribute("aria-controls", `${this.#instanceId}-smart-dropdown-menu`);
     dropdownBtn.setAttribute("aria-expanded", this.#smartDropdownOpen ? "true" : "false");
 
     // Add gap manually since we removed it from CSS for buttons
@@ -1997,7 +2049,7 @@ export class GraphView {
     const dropdownOptions = graphTypes.map(t => ({ value: t, label: t }));
 
     const dropdownMenu = buildDropdownMenu({
-      menuId: "pgv-smart-dropdown-menu",
+      menuId: `${this.#instanceId}-smart-dropdown-menu`,
       isOpen: this.#smartDropdownOpen,
       options: dropdownOptions,
       currentValue: this.#smartGraphType,
@@ -2464,6 +2516,7 @@ export class GraphView {
   }
 
   #setupMinimap(minimap: HTMLElement, canvas: HTMLCanvasElement, viewportBox: HTMLElement): void {
+    if (!this.#graph || !minimap.isConnected) return;
     this.#minimapResizeObserver?.disconnect();
     this.#minimapAbortController?.abort();
     this.#minimapAbortController = new AbortController();
@@ -2874,7 +2927,11 @@ export class GraphView {
             } else {
               // It's an arrowhead marker path
               const edgeGroup = el.closest(".pgv-graph-edge");
-              const mainPath = edgeGroup?.querySelector(":scope > path:not(.pgv-edge-hitarea)");
+              const mainPath = edgeGroup
+                ? Array.from(edgeGroup.children).find(
+                    (child) => child.tagName.toLowerCase() === "path" && !child.classList.contains("pgv-edge-hitarea")
+                  )
+                : undefined;
               const computedFill = mainPath ? window.getComputedStyle(mainPath).getPropertyValue("stroke") : computed.getPropertyValue("fill");
 
               const finalFill = isSelected ? selectedColor : (computedFill !== "none" && computedFill ? computedFill : edgeColor);
@@ -2949,7 +3006,7 @@ export class GraphView {
 
   async #toggleFullscreen(): Promise<void> {
     try {
-      if (!document.fullscreenElement) {
+      if (!this.#getFullscreenElement()) {
         await this.container.requestFullscreen();
       } else {
         await document.exitFullscreen();
@@ -3101,14 +3158,18 @@ export class GraphView {
   }
 
   #setupEvents(element: HTMLElement): void {
+    this.#eventsAbortController?.abort();
+    this.#eventsAbortController = new AbortController();
+    const { signal } = this.#eventsAbortController;
+
     element.addEventListener("fullscreenchange", () => {
-      this.#isFullscreen = document.fullscreenElement === element;
+      this.#isFullscreen = this.#getFullscreenElement() === element;
       this.#render();
       if (this.#options.usePanZoom) {
         // Use rAF to ensure layout has updated to new viewport bounds before resetting
         requestAnimationFrame(() => this.#reset());
       }
-    });
+    }, { signal });
 
     const handleInteraction = (target: HTMLElement, event: Event) => {
       const nodeElement = target.closest<HTMLElement>(".pgv-graph-node, .pgv-compound-node");
@@ -3129,7 +3190,7 @@ export class GraphView {
         return;
       }
       handleInteraction(event.target as HTMLElement, event);
-    });
+    }, { signal });
 
     element.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
@@ -3145,7 +3206,7 @@ export class GraphView {
           handleInteraction(target, event);
         }
       }
-    });
+    }, { signal });
 
     element.addEventListener("focus", (event) => {
       const target = event.target as HTMLElement;
@@ -3167,7 +3228,7 @@ export class GraphView {
           this.#centerOnGraphElement("edge", target.dataset.edgeId);
         }
       }
-    }, true);
+    }, { capture: true, signal });
   }
 }
 
@@ -3305,6 +3366,8 @@ function setupDropdownCloseEvents(
   container: HTMLElement,
   abortController: AbortController
 ) {
+  const insideClicks = new WeakSet<Event>();
+
   container.addEventListener("keydown", (e) => {
     if (getIsOpen() && e.key === "Escape") {
       e.stopPropagation();
@@ -3313,8 +3376,19 @@ function setupDropdownCloseEvents(
     }
   }, { signal: abortController.signal });
 
+  container.addEventListener("click", (e) => {
+    insideClicks.add(e);
+  }, { capture: true, signal: abortController.signal });
+
   document.addEventListener("click", (e) => {
-    if (getIsOpen() && e.target instanceof Node && !container.contains(e.target)) {
+    if (!getIsOpen() || insideClicks.has(e)) {
+      return;
+    }
+    const path = typeof e.composedPath === "function" ? e.composedPath() : [];
+    const isInside = path.length > 0
+      ? path.includes(container)
+      : (e.target instanceof Node && container.contains(e.target));
+    if (!isInside) {
       close();
     }
   }, { signal: abortController.signal });
@@ -3458,6 +3532,7 @@ function renderNodes(
   collapsedNodes: ReadonlySet<string> = new Set(),
   schema?: GraphSchema,
   onToggleCollapse: (id: string) => void = () => {},
+  instanceId: string = "pgv",
 ): HTMLElement[] {
   const nodes: HTMLElement[] = [];
 
@@ -3513,7 +3588,7 @@ function renderNodes(
 
     element.className = className;
     element.dataset.nodeId = node.id;
-    element.id = `pgv-node-${encodeURIComponent(node.id)}`;
+    element.id = `${instanceId}-node-${encodeURIComponent(node.id)}`;
     element.setAttribute("tabindex", "0");
     element.setAttribute("role", "button");
     element.setAttribute("aria-pressed", options.selection?.nodes.has(node.id) ? "true" : "false");
