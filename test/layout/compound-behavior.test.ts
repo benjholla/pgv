@@ -1,8 +1,51 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect } from "vitest";
-import { createGraphSnapshot, type GraphSchema } from "../../src/model";
+import { createGraphSnapshot, type GraphSchema, type GraphSnapshotJson } from "../../src/model";
 import { edgeEndpoints, verticalLayout, type LayoutSnapshot } from "../../src/layout";
 
 const schema: GraphSchema = { containment: ["contains"] };
+
+function isAncestor(layout: LayoutSnapshot, ancestorId: string, nodeId: string): boolean {
+  let curr = layout.hierarchy?.get(nodeId)?.parent ?? null;
+  while (curr !== null) {
+    if (curr === ancestorId) return true;
+    curr = layout.hierarchy?.get(curr)?.parent ?? null;
+  }
+  return false;
+}
+
+function assertNoNonNestedOverlaps(layout: LayoutSnapshot): void {
+  const ids = Array.from(layout.positions.keys());
+  const overlaps: string[] = [];
+
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      const aId = ids[i];
+      const bId = ids[j];
+      if (isAncestor(layout, aId, bId) || isAncestor(layout, bId, aId)) {
+        continue;
+      }
+
+      const aPos = layout.positions.get(aId)!;
+      const aSize = layout.nodeSizes?.get(aId) ?? layout.nodeSize;
+      const bPos = layout.positions.get(bId)!;
+      const bSize = layout.nodeSizes?.get(bId) ?? layout.nodeSize;
+
+      const disjoint =
+        aPos.x + aSize.width <= bPos.x ||
+        bPos.x + bSize.width <= aPos.x ||
+        aPos.y + aSize.height <= bPos.y ||
+        bPos.y + bSize.height <= aPos.y;
+
+      if (!disjoint) {
+        overlaps.push(`${aId} overlaps ${bId}`);
+      }
+    }
+  }
+
+  expect(overlaps).toEqual([]);
+}
 
 function assertChildInsideParent(layout: LayoutSnapshot, parentId: string, childId: string): void {
   const pPos = layout.positions.get(parentId);
@@ -197,5 +240,51 @@ describe("Compound Node Layout and Routing Behavior", () => {
     expect(ep2).not.toBeNull();
     assertOrthogonalPath(ep1!);
     assertOrthogonalPath(ep2!);
+  });
+
+  // Target invariant: no two visible nodes or compound containers may overlap unless
+  // one is an ancestor of the other in `layout.hierarchy`.
+  // Currently fails because post-hoc compound wrapping (`pad=40`, `header=40`) does not
+  // reserve horizontal/vertical compound spacing or enforce consistent sibling ordering.
+  // Path to re-enablement: promote `it.fails` to `it` once Stage 4–5 (hierarchical
+  // crossing minimization + compound-aware Brandes-Köpf coordinate assignment) land.
+  it.fails("keeps all non-nested nodes and containers strictly disjoint on nestedGraph (expanded and collapsed)", () => {
+    const expanded = verticalLayout(nestedGraph, {}, schema);
+    assertNoNonNestedOverlaps(expanded);
+
+    const collapsedInner = verticalLayout(nestedGraph, { collapsedNodes: new Set(["modA"]) }, schema);
+    assertNoNonNestedOverlaps(collapsedInner);
+  });
+
+  // Same target invariant on the real 67-node Xinu call graph (`Xinu -> *.c -> functions`).
+  // Currently produces 93 overlaps (62 sibling `.c` overlaps + 31 unrelated collisions).
+  // Promote `it.fails` to `it` once Stage 4–5 compound bounds/padding reservation lands.
+  it.fails("keeps all non-nested nodes and containers strictly disjoint on sample-call-graph.json", () => {
+    const callGraphPath = path.resolve(
+      __dirname,
+      "../../examples/vite-blog/public/sample-call-graph.json",
+    );
+    const json = JSON.parse(fs.readFileSync(callGraphPath, "utf8")) as GraphSnapshotJson;
+    const callGraph = createGraphSnapshot(json);
+
+    const expanded = verticalLayout(callGraph, {
+      nodeWidth: 240,
+      nodeHeight: 94,
+      layerSpacing: 152,
+      nodeSpacing: 290,
+      margin: 36,
+    });
+    assertNoNonNestedOverlaps(expanded);
+
+    // Collapsing a single translation unit (`freebuf.c`, id "19367") should also remain overlap-free
+    const collapsedUnit = verticalLayout(callGraph, {
+      nodeWidth: 240,
+      nodeHeight: 94,
+      layerSpacing: 152,
+      nodeSpacing: 290,
+      margin: 36,
+      collapsedNodes: new Set(["19367"]),
+    });
+    assertNoNonNestedOverlaps(collapsedUnit);
   });
 });
