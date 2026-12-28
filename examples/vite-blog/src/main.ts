@@ -104,27 +104,36 @@ class GraphController {
 }
 
 async function loadGraphs(): Promise<void> {
-  const [graphRes, schemaRes] = await Promise.all([
+  const [graph1Res, graph2Res, schemaRes] = await Promise.all([
     fetch("./sample-cfg.json"),
-    fetch("./sample-schema.json")
+    fetch("./sample-call-graph.json"),
+    fetch("./sample-schema.json"),
   ]);
 
-  if (!graphRes.ok) {
-    throw new Error(`Unable to load graph JSON: ${graphRes.status}`);
+  if (!graph1Res.ok) {
+    throw new Error(`Unable to load first graph JSON: ${graph1Res.status}`);
+  }
+  if (!graph2Res.ok) {
+    throw new Error(`Unable to load second graph JSON: ${graph2Res.status}`);
   }
   if (!schemaRes.ok) {
     throw new Error(`Unable to load schema JSON: ${schemaRes.status}`);
   }
 
-  const json = (await graphRes.json()) as GraphSnapshotJson;
-  const initialGraph = createGraphSnapshot(json);
-  const schema = await schemaRes.json();
+  const [graph1Json, graph2Json, schema] = (await Promise.all([
+    graph1Res.json(),
+    graph2Res.json(),
+    schemaRes.json(),
+  ])) as [GraphSnapshotJson, GraphSnapshotJson, GraphSchema];
 
-  const controller1 = new GraphController(graph1Element, schema);
-  controller1.setGraph(initialGraph);
+  const graph1 = createGraphSnapshot(graph1Json);
+  const graph2 = createGraphSnapshot(graph2Json);
 
-  const controller2 = new GraphController(graph2Element, schema);
-  controller2.setGraph(initialGraph);
+  const controller1 = new GraphController(graph1Element, graph1.schema ?? schema);
+  controller1.setGraph(graph1);
+
+  const controller2 = new GraphController(graph2Element, graph2.schema ?? schema);
+  controller2.setGraph(graph2);
 }
 
 loadGraphs().catch((error: unknown) => {
