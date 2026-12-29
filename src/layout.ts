@@ -55,6 +55,16 @@ function findClosestCoordinateIndex(arr: ArrayLike<number>, val: number): number
 
 import type { GraphSnapshot, GraphEdge , GraphSchema} from "./model";
 import { isContainmentEdge, traverseDfs } from "./model";
+import {
+  countBilayerCrossings,
+  insertDummyNodes,
+  minimizeCrossings,
+  type WorkingEdge,
+} from "./layout/crossing";
+import { assignCoordinates } from "./layout/coordinates";
+import { buildPrecomputedEdgeRoutes, planChannelRouting } from "./layout/routing";
+
+export { countBilayerCrossings, insertDummyNodes };
 
 /**
  * Represents an absolute 2D coordinate point in the rendering coordinate system.
@@ -233,12 +243,26 @@ const DEFAULT_VERTICAL_LAYOUT: Required<VerticalLayoutOptions> = {
 };
 
 /**
- * Computes a basic hierarchical vertical layout for a given graph.
+ * Computes a deterministic, compound-aware hierarchical vertical layout for a given graph.
  *
- * This layout orchestrates the primary rendering pipeline design by decoupling topological sorting from geometric routing. It first organizes nodes into hierarchical depth layers using an iterative Kahn's algorithm (with a DFS cycle-breaking pass). Once layered, nodes are distributed horizontally.
- *
- * If a `previousLayout` is provided, the algorithm will attempt to preserve the relative topological order and visual locality of nodes within layers, minimizing context shifts and jumping during re-renders.
- * Later in the rendering pipeline, edges are individually routed between these laid-out nodes using an A* shortest-path algorithm (via `edgeEndpoints`) to compute orthogonal lines that avoid intersecting node bounding boxes.
+ * The layout runs a 7-stage pure pipeline inspired by Eclipse ELK Layered and Sander's
+ * compound graph layout:
+ * 1. **Cycle removal:** Linear-time Eades–Lin–Smyth greedy feedback arc set reverses backward
+ *    edges for layout only (restoring original direction when drawing) and separates self-loops.
+ * 2. **Ranking:** Sink-anchored longest-path ranking places callees at the bottom and each
+ *    caller immediately above its highest callee, keeping isolated nodes top-aligned.
+ * 3. **Dummy nodes:** Multi-rank edges are split with virtual waypoints assigned to each
+ *    edge's lowest common ancestor (`LCA`) in the containment tree.
+ * 4. **Crossing minimization:** Alternating barycenter/median sweeps and adjacent transposition
+ *    evaluated with Barth–Jünger–Mutzel crossing counts keep compound children contiguous and
+ *    multi-rank sibling compounds consistently ordered.
+ * 5. **Coordinate assignment:** Iterative Brandes–Köpf horizontal alignment with variable widths,
+ *    compound padding/headers, and multi-rank envelope separation prevents non-nested box overlaps.
+ * 6. **Ports:** Outgoing and incoming ports are ordered left-to-right by adjacent waypoint X
+ *    coordinates with smooth spacing compression on high-degree hubs.
+ * 7. **Edge routing:** Inter-rank orthogonal channel routing with vertical constraint ordering
+ *    precomputes non-overlapping paths (read by `edgeEndpoints`), falling back to obstacle-aware
+ *    A* routing for reversed back-edges and custom layouts.
  *
  * @example
  * ```typescript
@@ -273,30 +297,104 @@ export function verticalLayout(
     ...options,
     containmentTags,
   };
-  const { nodeIds, parentNodes } = identifyCompoundNodes(graph, config);
-  const { outgoing, incoming, edgeOutgoing, edgeIncoming } = buildAdjacencyLists(graph, nodeIds, parentNodes, config);
+  const { nodeIds, parentNodes, hierarchyParent, fullHierarchy } = identifyCompoundNodes(graph, config);
+  const { visibleEdges, edgeOutgoing, edgeIncoming } = buildAdjacencyLists(graph, nodeIds, parentNodes, config);
 
-  const depths = assignVerticalDepths(nodeIds, outgoing, incoming);
-  const layers = groupByDepth(nodeIds, depths, incoming);
+  const cycleFree = removeCyclesEadesLinSmyth(nodeIds, visibleEdges);
+  const depths = assignVerticalDepths(nodeIds, cycleFree.acyclicOutgoing, cycleFree.acyclicIncoming);
+  const layered = insertDummyNodes(nodeIds, depths, cycleFree.edges, hierarchyParent);
+  const crossingResult = minimizeCrossings(layered);
 
-  const { positions, nodeSizes, width, height } = computeLayerPositions(graph, layers, nodeIds, config);
+  const realNodeHeights = new Map<string, number>();
+  for (let i = 0; i < nodeIds.length; i++) {
+    const id = nodeIds[i];
+    realNodeHeights.set(id, estimateNodeHeight(graph, id, config));
+  }
 
-  const edgeRouting = computeEdgeRoutingHints(graph, edgeOutgoing, edgeIncoming, config);
+  const coordOptions = {
+    nodeWidth: config.nodeWidth,
+    nodeHeight: config.nodeHeight,
+    layerSpacing: config.layerSpacing,
+    nodeSpacing: config.nodeSpacing,
+    margin: config.margin,
+  };
 
-  const { hierarchy, width: finalWidth, height: finalHeight } = computeCompoundNodeBounds(graph, positions, nodeSizes, width, height, config);
+  let coords = assignCoordinates(
+    layered,
+    crossingResult,
+    realNodeHeights,
+    fullHierarchy,
+    config.collapsedNodes,
+    coordOptions,
+  );
 
-  return Object.freeze({
-    positions,
-    width: finalWidth,
-    height: finalHeight,
-    nodeSize: Object.freeze({
-      width: config.nodeWidth,
-      height: config.nodeHeight,
-    }),
-    nodeSizes: Object.freeze(nodeSizes),
+  let edgeRouting = computeEdgeRoutingHints(
+    graph,
+    edgeOutgoing,
+    edgeIncoming,
+    coords.positions,
+    coords.nodeSizes,
+    coords.dummyPositions,
+    layered.edgeChains,
+    cycleFree.reversedEdgeIds,
+    config,
+  );
+
+  // Stage 7A: Plan orthogonal channel tracks & check whether any channel needs extra vertical corridor height
+  const routingPlan = planChannelRouting(
+    layered,
+    cycleFree.edges,
+    coords.positions,
+    coords.nodeSizes,
+    coords.dummyPositions,
     edgeRouting,
-    hierarchy,
+    config.nodeWidth,
+  );
+
+  const baseLayerGap = Math.max(0, config.layerSpacing - config.nodeHeight);
+  const needsExtraHeight = routingPlan.requiredCorridorHeights.some((h) => h > baseLayerGap);
+  if (needsExtraHeight) {
+    coords = assignCoordinates(
+      layered,
+      crossingResult,
+      realNodeHeights,
+      fullHierarchy,
+      config.collapsedNodes,
+      coordOptions,
+      routingPlan.requiredCorridorHeights,
+    );
+  }
+
+  const defaultNodeSize = Object.freeze({
+    width: config.nodeWidth,
+    height: config.nodeHeight,
   });
+
+  // Stage 7B: Precompute orthogonal channel routes for forward edges and dedicated side-loops for self-loops
+  const precomputedRoutes = buildPrecomputedEdgeRoutes(
+    layered,
+    crossingResult.orderedLayers,
+    cycleFree.edges,
+    cycleFree.selfLoops,
+    coords,
+    edgeRouting,
+    routingPlan,
+    defaultNodeSize,
+  );
+
+  const snapshot: LayoutSnapshot = Object.freeze({
+    positions: coords.positions,
+    width: coords.width,
+    height: coords.height,
+    nodeSize: defaultNodeSize,
+    nodeSizes: Object.freeze(coords.nodeSizes),
+    edgeRouting,
+    hierarchy: coords.hierarchy,
+  });
+
+  layoutCollapsedNodesCache.set(snapshot, new Set(config.collapsedNodes));
+  precomputedEdgeRoutesCache.set(snapshot, precomputedRoutes);
+  return snapshot;
 }
 
 /**
@@ -321,16 +419,16 @@ export interface EdgeEndpointsResult {
 }
 
 /**
- * Calculates the exact `(x, y)` connection points for a given edge based on the
- * layout of its source and target nodes.
+ * Calculates the exact `(x, y)` connection points and orthogonal routing path for a given edge
+ * based on the layout of its source and target nodes.
  *
- * It uses the `nodeSize` from the layout snapshot to snap the endpoints to the
- * bottom-center of the source node and top-center of the target node, ensuring
- * edges do not draw over the node bodies in a vertical layout.
+ * For layouts produced by `verticalLayout`, forward edges and unobstructed self-loops use
+ * precomputed non-overlapping orthogonal channel paths; reversed back-edges and manually
+ * constructed `LayoutSnapshot` objects fall back to obstacle-avoiding A* routing.
  *
  * Results are memoized per `LayoutSnapshot` (keyed by edge ID and endpoints), so
  * repeated calls for the same layout — e.g. re-renders triggered by search, selection,
- * theme, or minimap updates — do not re-run A* routing. The returned object is frozen
+ * theme, or minimap updates — do not recompute routes. The returned object is frozen
  * and shared between callers; treat both it and the layout snapshot as immutable.
  *
  * @param edge The edge to calculate endpoints for.
@@ -352,6 +450,27 @@ export function edgeEndpoints(
   const cached = context.edgeCache.get(edge.id);
   if (cached && cached.source === edge.source && cached.target === edge.target) {
     return cached.result;
+  }
+
+  // Check Stage 7 precomputed orthogonal channel route first (validating endpoints still match)
+  const precomputed = precomputedEdgeRoutesCache.get(layout)?.get(edge.id);
+  if (precomputed && precomputed.source === edge.source && precomputed.target === edge.target) {
+    const routing = layout.edgeRouting?.get(edge.id);
+    const sourceSize = layout.nodeSizes?.get(edge.source) || layout.nodeSize;
+    const targetSize = layout.nodeSizes?.get(edge.target) || layout.nodeSize;
+    const expectedSrcX = source.x + sourceSize.width / 2 + (routing?.sourceOffsetPx ?? 0);
+    const expectedSrcY = source.y + sourceSize.height;
+    const expectedTgtX = target.x + targetSize.width / 2 + (routing?.targetOffsetPx ?? 0);
+    const expectedTgtY = target.y;
+    if (
+      Math.abs(precomputed.result.source.x - expectedSrcX) < 1e-6 &&
+      Math.abs(precomputed.result.source.y - expectedSrcY) < 1e-6 &&
+      Math.abs(precomputed.result.target.x - expectedTgtX) < 1e-6 &&
+      Math.abs(precomputed.result.target.y - expectedTgtY) < 1e-6
+    ) {
+      context.edgeCache.set(edge.id, precomputed);
+      return precomputed.result;
+    }
   }
 
   const routing = layout.edgeRouting?.get(edge.id) || {
@@ -665,6 +784,11 @@ interface RoutingContext {
 }
 
 const routingContextCache = new WeakMap<LayoutSnapshot, RoutingContext>();
+const layoutCollapsedNodesCache = new WeakMap<LayoutSnapshot, ReadonlySet<string>>();
+const precomputedEdgeRoutesCache = new WeakMap<
+  LayoutSnapshot,
+  ReadonlyMap<string, { source: string; target: string; result: EdgeEndpointsResult }>
+>();
 
 function sortedUnique(values: number[]): Float64Array {
   const sorted = Float64Array.from(values).sort();
@@ -723,14 +847,20 @@ function getRoutingContext(layout: LayoutSnapshot): RoutingContext {
   const xs: number[] = [];
   const ys: number[] = [];
 
+  const collapsedSet = layoutCollapsedNodesCache.get(layout);
+
   for (const [id, pos] of layout.positions.entries()) {
     const size = layout.nodeSizes?.get(id) || layout.nodeSize;
     if (!size) continue;
 
-    // If this obstacle is a compound node container, it shouldn't block edge routing
-    // traversing through it to connect to its inner children.
+    // Expanded compound containers are transparent to edge routing so edges can reach inner children.
+    // Collapsed compound nodes are solid boxes and MUST remain obstacles.
     const hierarchyEntry = layout.hierarchy?.get(id);
-    if (!(hierarchyEntry && hierarchyEntry.children.length > 0)) {
+    const isExpandedCompound =
+      hierarchyEntry !== undefined &&
+      hierarchyEntry.children.length > 0 &&
+      !(collapsedSet?.has(id) ?? false);
+    if (!isExpandedCompound) {
       rects.push(pos.x, pos.y, size.width, size.height);
     }
 
@@ -968,227 +1098,355 @@ export function routeEdgeOrthogonal(
   ]);
 }
 /**
- * Assigns vertical depth levels to nodes using a topological sort approach.
+ * Output of Stage 1 (Eades-Lin-Smyth cycle removal and self-loop separation).
+ */
+interface CycleRemovalResult {
+  readonly edges: readonly WorkingEdge[];
+  readonly selfLoops: readonly GraphEdge[];
+  readonly acyclicOutgoing: ReadonlyMap<string, readonly string[]>;
+  readonly acyclicIncoming: ReadonlyMap<string, readonly string[]>;
+  readonly reversedEdgeIds: ReadonlySet<string>;
+}
+
+/**
+ * Removes cycles from the visible layout graph using the linear-time Eades–Lin–Smyth (1993)
+ * greedy feedback arc set heuristic, separating self-loops before cycle removal.
  *
- * This function employs an iterative Kahn's algorithm combined with an initial
- * DFS (Depth-First Search) cycle-breaking pass. The DFS pass ensures the graph
- * is treated as a Directed Acyclic Graph (DAG) by ignoring back-edges.
- * Kahn's algorithm then processes the nodes to assign depths based on the
- * longest path from a root, positioning them appropriately in the vertical hierarchy.
+ * Backward edges are reversed in the returned working graph (never dropped) so they still
+ * participate in downstream ranking, dummy-node insertion, and crossing minimization, while
+ * their original direction is preserved in `originalSource` / `originalTarget` for drawing.
  *
- * @param nodeIds A list of all node IDs in the graph.
- * @param outgoing A map of outgoing edges for each node.
- * @param incomingCounts A map of the number of incoming edges for each node.
- * @returns A map associating each node ID with its calculated depth level.
+ * Runs in O(|V| + |E|) time using bucketed doubly-linked index arrays with deterministic
+ * tie-breaking based on sorted `nodeIds` and sorted edges.
+ */
+function removeCyclesEadesLinSmyth(
+  nodeIds: readonly string[],
+  visibleEdges: readonly GraphEdge[],
+): CycleRemovalResult {
+  const n = nodeIds.length;
+  const idToIdx = new Map<string, number>();
+  for (let i = 0; i < n; i++) {
+    idToIdx.set(nodeIds[i], i);
+  }
+
+  const selfLoops: GraphEdge[] = [];
+  const nonLoopEdges: GraphEdge[] = [];
+
+  for (let i = 0; i < visibleEdges.length; i++) {
+    const edge = visibleEdges[i];
+    if (edge.source === edge.target) {
+      selfLoops.push(edge);
+    } else {
+      nonLoopEdges.push(edge);
+    }
+  }
+
+  // Deterministic edge ordering independent of input insertion order
+  nonLoopEdges.sort((a, b) => {
+    const s = a.source.localeCompare(b.source);
+    if (s !== 0) return s;
+    const t = a.target.localeCompare(b.target);
+    if (t !== 0) return t;
+    return a.id.localeCompare(b.id);
+  });
+
+  // Build integer-indexed adjacency lists (preserving parallel edge multiplicity for FAS weighting)
+  const outDeg = new Int32Array(n);
+  const inDeg = new Int32Array(n);
+  for (let i = 0; i < nonLoopEdges.length; i++) {
+    const u = idToIdx.get(nonLoopEdges[i].source)!;
+    const v = idToIdx.get(nonLoopEdges[i].target)!;
+    outDeg[u]++;
+    inDeg[v]++;
+  }
+
+  // CSR arrays for O(1)-overhead iteration over incident edges
+  const outStart = new Int32Array(n + 1);
+  const inStart = new Int32Array(n + 1);
+  let maxOutDeg = 0;
+  let maxInDeg = 0;
+  for (let i = 0; i < n; i++) {
+    outStart[i + 1] = outStart[i] + outDeg[i];
+    inStart[i + 1] = inStart[i] + inDeg[i];
+    if (outDeg[i] > maxOutDeg) maxOutDeg = outDeg[i];
+    if (inDeg[i] > maxInDeg) maxInDeg = inDeg[i];
+  }
+  const outCursor = outStart.slice(0, n);
+  const inCursor = inStart.slice(0, n);
+  const outNeighbors = new Int32Array(nonLoopEdges.length);
+  const inNeighbors = new Int32Array(nonLoopEdges.length);
+  for (let i = 0; i < nonLoopEdges.length; i++) {
+    const u = idToIdx.get(nonLoopEdges[i].source)!;
+    const v = idToIdx.get(nonLoopEdges[i].target)!;
+    outNeighbors[outCursor[u]++] = v;
+    inNeighbors[inCursor[v]++] = u;
+  }
+
+  // Doubly-linked buckets indexed by (outDeg - inDeg + bucketOffset) for non-source, non-sink vertices
+  const bucketOffset = maxInDeg;
+  const numBuckets = maxInDeg + maxOutDeg + 1;
+  const bucketHead = new Int32Array(numBuckets).fill(-1);
+  const prevInBucket = new Int32Array(n).fill(-1);
+  const nextInBucket = new Int32Array(n).fill(-1);
+  const vertexBucket = new Int32Array(n).fill(-1);
+  const removed = new Uint8Array(n);
+
+  const sinks: number[] = [];
+  const sources: number[] = [];
+  let maxBucket = -1;
+
+  const insertIntoBucket = (u: number, b: number) => {
+    const head = bucketHead[b];
+    prevInBucket[u] = -1;
+    nextInBucket[u] = head;
+    if (head !== -1) prevInBucket[head] = u;
+    bucketHead[b] = u;
+    vertexBucket[u] = b;
+    if (b > maxBucket) maxBucket = b;
+  };
+
+  const unlinkFromBucket = (u: number) => {
+    const b = vertexBucket[u];
+    if (b === -1) return;
+    const p = prevInBucket[u];
+    const nx = nextInBucket[u];
+    if (p !== -1) nextInBucket[p] = nx;
+    else bucketHead[b] = nx;
+    if (nx !== -1) prevInBucket[nx] = p;
+    prevInBucket[u] = -1;
+    nextInBucket[u] = -1;
+    vertexBucket[u] = -1;
+  };
+
+  // Insert in reverse index order into buckets so lowest vertex index sits at each bucket's head
+  for (let u = n - 1; u >= 0; u--) {
+    if (outDeg[u] > 0 && inDeg[u] > 0) {
+      insertIntoBucket(u, outDeg[u] - inDeg[u] + bucketOffset);
+    }
+  }
+  for (let u = 0; u < n; u++) {
+    if (outDeg[u] === 0) {
+      sinks.push(u);
+    } else if (inDeg[u] === 0) {
+      sources.push(u);
+    }
+  }
+
+  const removeVertex = (u: number) => {
+    unlinkFromBucket(u);
+    removed[u] = 1;
+
+    // Decrement inDeg of outgoing neighbors
+    for (let k = outStart[u]; k < outStart[u + 1]; k++) {
+      const w = outNeighbors[k];
+      if (removed[w]) continue;
+      inDeg[w]--;
+      if (outDeg[w] === 0) continue; // already a sink
+      unlinkFromBucket(w);
+      if (inDeg[w] === 0) {
+        sources.push(w);
+      } else {
+        insertIntoBucket(w, outDeg[w] - inDeg[w] + bucketOffset);
+      }
+    }
+
+    // Decrement outDeg of incoming neighbors
+    for (let k = inStart[u]; k < inStart[u + 1]; k++) {
+      const p = inNeighbors[k];
+      if (removed[p]) continue;
+      outDeg[p]--;
+      unlinkFromBucket(p);
+      if (outDeg[p] === 0) {
+        sinks.push(p);
+      } else if (inDeg[p] > 0) {
+        insertIntoBucket(p, outDeg[p] - inDeg[p] + bucketOffset);
+      }
+    }
+  };
+
+  const s1: number[] = [];
+  const s2: number[] = [];
+  let sinkHead = 0;
+  let sourceHead = 0;
+  let remaining = n;
+
+  while (remaining > 0) {
+    while (sinkHead < sinks.length) {
+      const u = sinks[sinkHead++];
+      if (removed[u]) continue;
+      removeVertex(u);
+      s2.push(u);
+      remaining--;
+    }
+
+    while (sourceHead < sources.length) {
+      const u = sources[sourceHead++];
+      if (removed[u]) continue;
+      if (outDeg[u] === 0) {
+        removeVertex(u);
+        s2.push(u);
+        remaining--;
+        continue;
+      }
+      removeVertex(u);
+      s1.push(u);
+      remaining--;
+    }
+
+    if (remaining === 0) break;
+
+    while (maxBucket >= 0 && bucketHead[maxBucket] === -1) {
+      maxBucket--;
+    }
+    if (maxBucket >= 0) {
+      const u = bucketHead[maxBucket];
+      removeVertex(u);
+      s1.push(u);
+      remaining--;
+    }
+  }
+
+  // Linear vertex ordering: s1 followed by reversed(s2)
+  const orderPos = new Int32Array(n);
+  let pos = 0;
+  for (let i = 0; i < s1.length; i++) {
+    orderPos[s1[i]] = pos++;
+  }
+  for (let i = s2.length - 1; i >= 0; i--) {
+    orderPos[s2[i]] = pos++;
+  }
+
+  const workingEdges: WorkingEdge[] = [];
+  const reversedEdgeIds = new Set<string>();
+  const acyclicOutgoing = new Map<string, string[]>();
+  const acyclicIncoming = new Map<string, string[]>();
+  const seenPairs = new Set<string>();
+
+  for (let i = 0; i < n; i++) {
+    acyclicOutgoing.set(nodeIds[i], []);
+    acyclicIncoming.set(nodeIds[i], []);
+  }
+
+  for (let i = 0; i < nonLoopEdges.length; i++) {
+    const edge = nonLoopEdges[i];
+    const uIdx = idToIdx.get(edge.source)!;
+    const vIdx = idToIdx.get(edge.target)!;
+    const reversed = orderPos[uIdx] > orderPos[vIdx];
+    const src = reversed ? edge.target : edge.source;
+    const tgt = reversed ? edge.source : edge.target;
+
+    if (reversed) {
+      reversedEdgeIds.add(edge.id);
+    }
+
+    workingEdges.push({
+      id: edge.id,
+      originalSource: edge.source,
+      originalTarget: edge.target,
+      source: src,
+      target: tgt,
+      reversed,
+    });
+
+    const pairKey = `${src}\0${tgt}`;
+    if (!seenPairs.has(pairKey)) {
+      seenPairs.add(pairKey);
+      acyclicOutgoing.get(src)!.push(tgt);
+      acyclicIncoming.get(tgt)!.push(src);
+    }
+  }
+
+  return {
+    edges: workingEdges,
+    selfLoops,
+    acyclicOutgoing,
+    acyclicIncoming,
+    reversedEdgeIds,
+  };
+}
+
+/**
+ * Alignment preference for isolated nodes (nodes with no visible incoming or outgoing edges)
+ * under sink-anchored ranking.
+ */
+type IsolatedNodeAlignment = "top" | "bottom";
+
+/**
+ * Assigns vertical depth levels (ranks) to nodes using longest path from sinks
+ * on the acyclic working graph produced by Stage 1 (`removeCyclesEadesLinSmyth`).
+ *
+ * An iterative reverse Kahn's pass starts from sinks (`outDegree === 0`) and computes
+ * each node's longest distance to a sink. Ranks are then flipped top-down
+ * (`rank = maxDist - distToSink`) so callers sit strictly above their callees, sinks
+ * sit at the bottom rank, and every caller is placed just above its highest callee.
+ * Isolated nodes (no visible non-loop incident edges) follow `isolatedAlignment`
+ * (default `"top"`, rank `0`).
+ *
+ * @param nodeIds A sorted list of all visible node IDs in the layout.
+ * @param acyclicOutgoing Acyclic outgoing adjacency map from Stage 1.
+ * @param acyclicIncoming Acyclic incoming adjacency map from Stage 1.
+ * @param isolatedAlignment Where to place isolated nodes with no visible incident edges.
+ * @returns A map associating each node ID with its calculated top-down rank (`0` = top).
  */
 function assignVerticalDepths(
   nodeIds: readonly string[],
-  outgoing: ReadonlyMap<string, readonly string[]>,
-  incoming: ReadonlyMap<string, readonly string[]>,
+  acyclicOutgoing: ReadonlyMap<string, readonly string[]>,
+  acyclicIncoming: ReadonlyMap<string, readonly string[]>,
+  isolatedAlignment: IsolatedNodeAlignment = "top",
 ): ReadonlyMap<string, number> {
-  const acyclicOutgoing = new Map<string, string[]>();
-  for (const id of nodeIds) acyclicOutgoing.set(id, []);
+  // Iterative reverse Kahn's pass from sinks to compute longest path to any sink
+  const remainingOut = new Map<string, number>();
+  const distToSink = new Map<string, number>();
+  const queue: string[] = [];
 
-  const state = new Map<string, "visiting" | "visited">();
-
-  // PERF(Bolt): Avoid Array.filter allocation in topological sorting roots setup
-  const roots: string[] = [];
   for (let i = 0; i < nodeIds.length; i++) {
     const id = nodeIds[i];
-    if (incoming.get(id)!.length === 0) {
-      roots.push(id);
+    const outDeg = acyclicOutgoing.get(id)!.length;
+    remainingOut.set(id, outDeg);
+    if (outDeg === 0) {
+      distToSink.set(id, 0);
+      queue.push(id);
     }
   }
 
-  const stack: { u: string; edges: readonly string[]; index: number }[] = [];
+  let maxDist = 0;
+  let qIdx = 0;
+  while (qIdx < queue.length) {
+    const v = queue[qIdx++];
+    const dv = distToSink.get(v)!;
+    if (dv > maxDist) maxDist = dv;
 
-  for (let phase = 0; phase < 2; phase++) {
-    const startNodes = phase === 0 ? roots : nodeIds;
-    for (const id of startNodes) {
-      if (state.get(id) !== "visited") {
-        stack.push({ u: id, edges: outgoing.get(id)!, index: 0 });
-        state.set(id, "visiting");
-
-        while (stack.length > 0) {
-          const top = stack[stack.length - 1];
-          const { u, edges, index } = top;
-
-          if (index < edges.length) {
-            top.index++;
-            const v = edges[index];
-            const vState = state.get(v);
-
-            if (vState === "visiting") {
-              continue; // Break cycle
-            }
-
-            acyclicOutgoing.get(u)!.push(v);
-
-            if (vState !== "visited") {
-              state.set(v, "visiting");
-              stack.push({ u: v, edges: outgoing.get(v)!, index: 0 });
-            }
-          } else {
-            state.set(u, "visited");
-            stack.pop();
-          }
-        }
+    const preds = acyclicIncoming.get(v)!;
+    for (let i = 0; i < preds.length; i++) {
+      const u = preds[i];
+      const candidate = dv + 1;
+      const current = distToSink.get(u);
+      if (current === undefined || candidate > current) {
+        distToSink.set(u, candidate);
       }
-    }
-  }
 
-  const dagIncoming = new Map<string, number>();
-  for (const id of nodeIds) dagIncoming.set(id, 0);
-  for (const neighbors of acyclicOutgoing.values()) {
-    for (const v of neighbors) {
-      dagIncoming.set(v, dagIncoming.get(v)! + 1);
+      const nextOut = remainingOut.get(u)! - 1;
+      remainingOut.set(u, nextOut);
+      if (nextOut === 0) {
+        queue.push(u);
+      }
     }
   }
 
   const depths = new Map<string, number>();
-  const queue: string[] = [];
-
-  const trueRoots: string[] = [];
-  const fakeRoots: string[] = [];
-
-  for (const id of nodeIds) {
-    if (dagIncoming.get(id) === 0) {
-      if (incoming.get(id)!.length === 0) {
-        trueRoots.push(id);
-      } else {
-        fakeRoots.push(id);
-      }
-    }
-  }
-
-  for (const id of trueRoots) {
-    depths.set(id, 0);
-    queue.push(id);
-  }
-
-  let currentMaxDepth = -1;
-  let qIdx = 0;
-  let processedFakeRoots = false;
-
-  while (qIdx < queue.length || !processedFakeRoots) {
-    if (qIdx === queue.length && !processedFakeRoots) {
-      processedFakeRoots = true;
-      const nextDepth = currentMaxDepth + 1;
-      for (const id of fakeRoots) {
-        if (!depths.has(id)) {
-          depths.set(id, nextDepth);
-          queue.push(id);
-        }
-      }
-      continue;
-    }
-
-    const u = queue[qIdx++];
-    const d = depths.get(u)!;
-    if (d > currentMaxDepth) currentMaxDepth = d;
-
-    for (const v of acyclicOutgoing.get(u)!) {
-      const newD = d + 1;
-      const currentVD = depths.get(v);
-      if (currentVD === undefined || newD > currentVD) {
-        depths.set(v, newD);
-      }
-
-      const inDeg = dagIncoming.get(v)! - 1;
-      dagIncoming.set(v, inDeg);
-      if (inDeg === 0) {
-        queue.push(v);
-      }
+  for (let i = 0; i < nodeIds.length; i++) {
+    const id = nodeIds[i];
+    const isIsolated =
+      acyclicOutgoing.get(id)!.length === 0 && acyclicIncoming.get(id)!.length === 0;
+    if (isIsolated && isolatedAlignment === "top") {
+      depths.set(id, 0);
+    } else {
+      depths.set(id, maxDist - (distToSink.get(id) ?? 0));
     }
   }
 
   return depths;
 }
-
-function groupByDepth(
-  nodeIds: readonly string[],
-  depths: ReadonlyMap<string, number>,
-  incoming: ReadonlyMap<string, readonly string[]>
-): ReadonlyMap<number, readonly string[]> {
-  const layers = new Map<number, string[]>();
-
-  for (const id of nodeIds) {
-    const depth = depths.get(id)!;
-    const layer = layers.get(depth) ?? [];
-
-    layer.push(id);
-    layers.set(depth, layer);
-  }
-
-  // To compute barycenters, we need to process layers in order of depth.
-  // PERF(Bolt): Avoid intermediate Array.from() allocation when extracting layers keys
-  const sortedDepths = new Array<number>(layers.size);
-  let depthIdx = 0;
-  for (const depth of layers.keys()) {
-    sortedDepths[depthIdx++] = depth;
-  }
-  sortedDepths.sort((a, b) => a - b);
-
-  // Keep track of the computed index in the layer for barycenter calculation
-  const nodeIndexInLayer = new Map<string, number>();
-
-  for (const depth of sortedDepths) {
-    const layer = layers.get(depth)!;
-
-    if (depth === sortedDepths[0]) {
-      // First layer: just sort alphabetically for determinism
-      layer.sort((a, b) => a.localeCompare(b));
-    } else {
-      // Calculate barycenter for each node in this layer based on its incoming edges
-      const barycenters = new Map<string, number>();
-
-      for (const id of layer) {
-        const inNodes = incoming.get(id) ?? [];
-        let sum = 0;
-        let count = 0;
-
-        for (const inNode of inNodes) {
-          const idx = nodeIndexInLayer.get(inNode);
-          if (idx !== undefined) {
-            sum += idx;
-            count++;
-          }
-        }
-
-        // If count is 0, we can use a neutral value or 0
-        barycenters.set(id, count > 0 ? sum / count : -1);
-      }
-
-      layer.sort((a, b) => {
-        const baryA = barycenters.get(a)!;
-        const baryB = barycenters.get(b)!;
-
-        if (baryA !== baryB) {
-          // If a node has no incoming edges (barycenter = -1), keep it at the start
-          // or end? Let's just sort by barycenter. Nodes without incoming will be at -1.
-          return baryA - baryB;
-        }
-        // Tie-breaker: determinism
-        return a.localeCompare(b);
-      });
-    }
-
-    // Save the computed indices for the next layer
-    for (let i = 0; i < layer.length; i++) {
-      nodeIndexInLayer.set(layer[i], i);
-    }
-  }
-
-  const entries = new Array<[number, readonly string[]]>(layers.size);
-  let eIdx = 0;
-  for (const entry of layers.entries()) {
-    entries[eIdx++] = entry;
-  }
-  entries.sort(([a], [b]) => a - b);
-
-  return new Map(entries);
-}
-
 
 /**
  * Recursively collects all hidden descendant nodes of the given collapsed nodes.
@@ -1215,12 +1473,30 @@ export function getHiddenNodes(
 
 function identifyCompoundNodes(graph: GraphSnapshot, config: Required<VerticalLayoutOptions>) {
   const parentNodes = new Set<string>();
+  const hierarchyParent = new Map<string, string | null>();
+  const fullHierarchy = config.containmentTags.size > 0
+    ? new Map<string, { parent: string | null; children: string[] }>()
+    : undefined;
 
-  // First, find all parent nodes based on containment edges
+  for (const id of graph.nodes.keys()) {
+    hierarchyParent.set(id, null);
+    if (fullHierarchy) {
+      fullHierarchy.set(id, { parent: null, children: [] });
+    }
+  }
+
+  // First, find all parent nodes and parent/children pointers based on containment edges
   if (config.containmentTags.size > 0) {
     for (const edge of graph.edges.values()) {
       if (isContainmentEdge(edge, config.containmentTags)) {
         parentNodes.add(edge.source);
+        if (hierarchyParent.has(edge.source) && hierarchyParent.has(edge.target)) {
+          hierarchyParent.set(edge.target, edge.source);
+          if (fullHierarchy) {
+            fullHierarchy.get(edge.source)!.children.push(edge.target);
+            fullHierarchy.get(edge.target)!.parent = edge.source;
+          }
+        }
       }
     }
   }
@@ -1265,19 +1541,16 @@ function identifyCompoundNodes(graph: GraphSnapshot, config: Required<VerticalLa
   }
   nodeIds.sort();
 
-  return { nodeIds, parentNodes };
+  return { nodeIds, parentNodes, hierarchyParent, fullHierarchy };
 }
 
-function buildAdjacencyLists(graph: GraphSnapshot, nodeIds: readonly string[], parentNodes: ReadonlySet<string>, config: Required<VerticalLayoutOptions>) {
+function buildAdjacencyLists(graph: GraphSnapshot, nodeIds: readonly string[], _parentNodes: ReadonlySet<string>, config: Required<VerticalLayoutOptions>) {
   const nodeIdsSet = new Set(nodeIds);
-  const outgoing = new Map<string, string[]>();
-  const incoming = new Map<string, string[]>();
+  const visibleEdges: GraphEdge[] = [];
   const edgeOutgoing = new Map<string, string[]>();
   const edgeIncoming = new Map<string, string[]>();
 
   for (const id of nodeIds) {
-    outgoing.set(id, []);
-    incoming.set(id, []);
     edgeOutgoing.set(id, []);
     edgeIncoming.set(id, []);
   }
@@ -1298,17 +1571,12 @@ function buildAdjacencyLists(graph: GraphSnapshot, nodeIds: readonly string[], p
       continue;
     }
 
-    // Only route edges between nodes that are actually part of the layout
+    // Only include edges between nodes that are actually part of the visible layout
     if (nodeIdsSet.has(edge.source) && nodeIdsSet.has(edge.target)) {
-      outgoing.get(edge.source)!.push(edge.target);
-      incoming.get(edge.target)!.push(edge.source);
+      visibleEdges.push(edge);
     }
   }
 
-  // Sort outgoing edges to guarantee deterministic traversal
-  for (const neighbors of outgoing.values()) {
-    neighbors.sort();
-  }
   for (const list of edgeOutgoing.values()) {
     list.sort();
   }
@@ -1316,7 +1584,7 @@ function buildAdjacencyLists(graph: GraphSnapshot, nodeIds: readonly string[], p
     list.sort();
   }
 
-  return { outgoing, incoming, edgeOutgoing, edgeIncoming };
+  return { visibleEdges, edgeOutgoing, edgeIncoming };
 }
 
 
@@ -1345,232 +1613,147 @@ function estimateNodeHeight(graph: GraphSnapshot, id: string, config: Required<V
   return config.nodeHeight + 4 + (attrCount * 14) + ((attrCount - 1) * 2);
 }
 
-function computeLayerPositions(graph: GraphSnapshot, layers: ReadonlyMap<number, readonly string[]>, nodeIds: readonly string[], config: Required<VerticalLayoutOptions>) {
-  const positions = new Map<string, Point>();
-  const nodeSizes = new Map<string, Size>();
-
-  for (const id of nodeIds) {
-    nodeSizes.set(id, { width: config.nodeWidth, height: estimateNodeHeight(graph, id, config) });
-  }
-
-  let maxLayerSize = 1;
-  for (const ids of layers.values()) {
-    if (ids.length > maxLayerSize) {
-      maxLayerSize = ids.length;
-    }
-  }
-
-  const maxLayerWidth = config.nodeWidth + Math.max(0, maxLayerSize - 1) * config.nodeSpacing;
-
-  const layerY = new Map<number, number>();
-  let currentY = config.margin;
-
-  const layerGap = config.layerSpacing - config.nodeHeight;
-
-  for (const depth of layers.keys()) {
-    layerY.set(depth, currentY);
-
-    let maxLayerNodeHeight = 0;
-    const ids = layers.get(depth)!;
-    for (const id of ids) {
-      const h = nodeSizes.get(id)!.height;
-      if (h > maxLayerNodeHeight) {
-        maxLayerNodeHeight = h;
-      }
-    }
-
-    currentY += maxLayerNodeHeight + layerGap;
-  }
-
-  for (const [depth, ids] of layers) {
-    const layerWidth = config.nodeWidth + Math.max(0, ids.length - 1) * config.nodeSpacing;
-    const startX = config.margin + (maxLayerWidth - layerWidth) / 2;
-    const y = layerY.get(depth)!;
-
-    for (let i = 0; i < ids.length; i++) {
-      positions.set(ids[i], {
-        x: startX + i * config.nodeSpacing,
-        y,
-      });
-    }
-  }
-
-  const width = maxLayerWidth + config.margin * 2;
-  const layerCount = Math.max(1, layers.size);
-  let height;
-  if (layers.size === 0) {
-    height = config.nodeHeight + config.margin * 2;
-  } else {
-    height = currentY - layerGap + config.margin;
-  }
-
-  return { positions, nodeSizes, width, height };
-}
-
 function computeEdgeRoutingHints(
   graph: GraphSnapshot,
   edgeOutgoing: ReadonlyMap<string, readonly string[]>,
   edgeIncoming: ReadonlyMap<string, readonly string[]>,
-  config: Required<VerticalLayoutOptions>
+  positions: ReadonlyMap<string, Point>,
+  nodeSizes: ReadonlyMap<string, Size>,
+  dummyPositions: ReadonlyMap<string, Point>,
+  edgeChains: ReadonlyMap<string, readonly string[]>,
+  reversedEdgeIds: ReadonlySet<string>,
+  config: Required<VerticalLayoutOptions>,
 ) {
   const edgeRouting = new Map<string, EdgeRoutingHint>();
-  const spacing = 16;
-  const maxOffset = config.nodeWidth / 2 - 8;
+  const defaultSpacing = 16;
+
+  const getCenterX = (id: string): number => {
+    const dummy = dummyPositions.get(id);
+    if (dummy) return dummy.x;
+    const pos = positions.get(id);
+    if (!pos) return 0;
+    const size = nodeSizes.get(id) ?? { width: config.nodeWidth, height: config.nodeHeight };
+    return pos.x + size.width / 2;
+  };
+
+  // Sort outgoing edges per source node by X coordinate of their adjacent chain waypoint
+  // (or target center X) so ports never cross immediately at the node boundary.
+  const sortedOutIndex = new Map<string, { index: number; total: number }>();
+  for (const [sourceId, rawList] of edgeOutgoing.entries()) {
+    const visibleList: { id: string; primaryX: number; fallbackX: number }[] = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const edgeId = rawList[i];
+      const edge = graph.edges.get(edgeId);
+      if (!edge) continue;
+      // Only consider edges whose both endpoints are positioned (hidden collapsed-child edges don't reserve ports)
+      if (!positions.has(edge.source) || !positions.has(edge.target)) continue;
+
+      const chain = edgeChains.get(edgeId);
+      const isReversed = reversedEdgeIds.has(edgeId);
+      let nextWaypointId = edge.target;
+      if (chain && chain.length >= 2) {
+        nextWaypointId = isReversed ? chain[chain.length - 2] : chain[1];
+      }
+      visibleList.push({
+        id: edgeId,
+        primaryX: getCenterX(nextWaypointId),
+        fallbackX: getCenterX(edge.target),
+      });
+    }
+    visibleList.sort((a, b) => {
+      if (Math.abs(a.primaryX - b.primaryX) > 1e-6) return a.primaryX - b.primaryX;
+      if (Math.abs(a.fallbackX - b.fallbackX) > 1e-6) return a.fallbackX - b.fallbackX;
+      return a.id.localeCompare(b.id);
+    });
+    const total = visibleList.length;
+    for (let i = 0; i < total; i++) {
+      sortedOutIndex.set(visibleList[i].id, { index: i, total });
+    }
+    // Preserve deterministic fallback indices for any edges with unpositioned endpoints
+    if (total === 0 && rawList.length > 0) {
+      for (let i = 0; i < rawList.length; i++) {
+        sortedOutIndex.set(rawList[i], { index: i, total: rawList.length });
+      }
+    }
+    void sourceId;
+  }
+
+  // Sort incoming edges per target node by X coordinate of their adjacent chain waypoint
+  // (or source center X) so fan-in edges arrive monotonically left-to-right.
+  const sortedInIndex = new Map<string, { index: number; total: number }>();
+  for (const [targetId, rawList] of edgeIncoming.entries()) {
+    const visibleList: { id: string; primaryX: number; fallbackX: number }[] = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const edgeId = rawList[i];
+      const edge = graph.edges.get(edgeId);
+      if (!edge) continue;
+      if (!positions.has(edge.source) || !positions.has(edge.target)) continue;
+
+      const chain = edgeChains.get(edgeId);
+      const isReversed = reversedEdgeIds.has(edgeId);
+      let prevWaypointId = edge.source;
+      if (chain && chain.length >= 2) {
+        prevWaypointId = isReversed ? chain[1] : chain[chain.length - 2];
+      }
+      visibleList.push({
+        id: edgeId,
+        primaryX: getCenterX(prevWaypointId),
+        fallbackX: getCenterX(edge.source),
+      });
+    }
+    visibleList.sort((a, b) => {
+      if (Math.abs(a.primaryX - b.primaryX) > 1e-6) return a.primaryX - b.primaryX;
+      if (Math.abs(a.fallbackX - b.fallbackX) > 1e-6) return a.fallbackX - b.fallbackX;
+      return a.id.localeCompare(b.id);
+    });
+    const total = visibleList.length;
+    for (let i = 0; i < total; i++) {
+      sortedInIndex.set(visibleList[i].id, { index: i, total });
+    }
+    if (total === 0 && rawList.length > 0) {
+      for (let i = 0; i < rawList.length; i++) {
+        sortedInIndex.set(rawList[i], { index: i, total: rawList.length });
+      }
+    }
+    void targetId;
+  }
+
+  const computeOffset = (index: number, total: number, nodeWidth: number): number => {
+    if (total <= 1) return 0;
+    const maxOffset = Math.max(0, nodeWidth / 2 - 8);
+    if (maxOffset === 0) return 0;
+    const effectiveSpacing = Math.min(defaultSpacing, (2 * maxOffset) / (total - 1));
+    return (index - (total - 1) / 2) * effectiveSpacing;
+  };
 
   for (const edge of graph.edges.values()) {
     if (isContainmentEdge(edge, config.containmentTags)) {
       continue;
     }
 
-    const outList = edgeOutgoing.get(edge.source)!;
-    const outIndex = binarySearch(outList, edge.id);
-    const outTotal = outList.length;
-    let sOffset = 0;
-    if (outTotal > 1) {
-      sOffset = (outIndex - (outTotal - 1) / 2) * spacing;
-      sOffset = Math.max(-maxOffset, Math.min(maxOffset, sOffset));
-    }
+    const outMeta = sortedOutIndex.get(edge.id) ?? {
+      index: binarySearch(edgeOutgoing.get(edge.source)!, edge.id),
+      total: edgeOutgoing.get(edge.source)!.length,
+    };
+    const inMeta = sortedInIndex.get(edge.id) ?? {
+      index: binarySearch(edgeIncoming.get(edge.target)!, edge.id),
+      total: edgeIncoming.get(edge.target)!.length,
+    };
 
-    const inList = edgeIncoming.get(edge.target)!;
-    const inIndex = binarySearch(inList, edge.id);
-    const inTotal = inList.length;
-    let tOffset = 0;
-    if (inTotal > 1) {
-      tOffset = (inIndex - (inTotal - 1) / 2) * spacing;
-      tOffset = Math.max(-maxOffset, Math.min(maxOffset, tOffset));
-    }
+    const sourceWidth = nodeSizes.get(edge.source)?.width ?? config.nodeWidth;
+    const targetWidth = nodeSizes.get(edge.target)?.width ?? config.nodeWidth;
+    const sOffset = computeOffset(outMeta.index, outMeta.total, sourceWidth);
+    const tOffset = computeOffset(inMeta.index, inMeta.total, targetWidth);
 
     edgeRouting.set(edge.id, Object.freeze({
       sourceOffsetPx: sOffset,
       targetOffsetPx: tOffset,
-      outIndex,
-      inIndex,
-      outTotal,
-      inTotal
+      outIndex: outMeta.index,
+      inIndex: inMeta.index,
+      outTotal: outMeta.total,
+      inTotal: inMeta.total,
     }));
   }
 
   return edgeRouting;
-}
-
-function computeCompoundNodeBounds(
-  graph: GraphSnapshot,
-  positions: Map<string, Point>,
-  nodeSizes: Map<string, Size>,
-  baseWidth: number,
-  baseHeight: number,
-  config: Required<VerticalLayoutOptions>
-) {
-  const layoutHierarchy = new Map<string, { parent: string | null; children: string[] }>();
-  for (const id of graph.nodes.keys()) {
-    layoutHierarchy.set(id, { children: [], parent: null });
-  }
-
-  let hasHierarchy = false;
-  let finalWidth = baseWidth;
-  let finalHeight = baseHeight;
-  let minParentX = Infinity;
-  let minParentY = Infinity;
-
-  if (config.containmentTags.size > 0) {
-    hasHierarchy = true;
-    const containmentSet = config.containmentTags;
-
-    for (const edge of graph.edges.values()) {
-      if (isContainmentEdge(edge, containmentSet)) {
-        if (layoutHierarchy.has(edge.source) && layoutHierarchy.has(edge.target)) {
-          layoutHierarchy.get(edge.source)!.children.push(edge.target);
-          layoutHierarchy.get(edge.target)!.parent = edge.source;
-        }
-      }
-    }
-
-    const calcSize = (id: string): {w: number, h: number} => {
-       const children = layoutHierarchy.get(id)?.children || [];
-       const isCol = config.collapsedNodes?.has(id) ?? false;
-       if (isCol || children.length === 0) {
-          let w = config.nodeWidth;
-          let h = isCol ? 36 : config.nodeHeight;
-          const s = nodeSizes.get(id);
-          if (s) {
-            w = s.width;
-            h = s.height;
-          } else {
-            nodeSizes.set(id, {width: w, height: h});
-          }
-
-          return {w, h};
-       }
-       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-       let hasChildren = false;
-       for (const childId of children) {
-          const s = calcSize(childId);
-          const p = positions.get(childId);
-          if (p) {
-             hasChildren = true;
-             if (p.x < minX) minX = p.x;
-             if (p.x + s.w > maxX) maxX = p.x + s.w;
-             if (p.y < minY) minY = p.y;
-             if (p.y + s.h > maxY) maxY = p.y + s.h;
-          }
-       }
-       if (hasChildren) {
-          const pad = 40;
-          const header = 40;
-          const w = (maxX - minX) + pad * 2;
-          const h = (maxY - minY) + header + pad * 2;
-          nodeSizes.set(id, {width: w, height: h});
-          positions.set(id, {x: minX - pad, y: minY - header - pad});
-          return {w, h};
-       } else {
-          // Empty parent node
-          const w = config.nodeWidth;
-          const h = config.nodeHeight;
-          nodeSizes.set(id, {width: w, height: h});
-          return {w, h};
-       }
-    };
-
-    for (const id of graph.nodes.keys()) {
-       if (layoutHierarchy.get(id)?.parent === null) {
-          calcSize(id);
-          const p = positions.get(id);
-          if (p) {
-            if (p.x < minParentX) {
-              minParentX = p.x;
-            }
-            if (p.y < minParentY) {
-              minParentY = p.y;
-            }
-          }
-       }
-    }
-
-    if (minParentX !== Infinity && minParentX < config.margin) {
-        const shiftX = config.margin - minParentX;
-        for (const [id, p] of positions.entries()) {
-            positions.set(id, { x: p.x + shiftX, y: p.y });
-        }
-    }
-    if (minParentY !== Infinity && minParentY < config.margin) {
-        const shiftY = config.margin - minParentY;
-        for (const [id, p] of positions.entries()) {
-            positions.set(id, { x: p.x, y: p.y + shiftY });
-        }
-    }
-
-    let maxNodeX = 0;
-    let maxNodeY = 0;
-    for (const [id, p] of positions.entries()) {
-        const size = nodeSizes.get(id) ?? { width: config.nodeWidth, height: config.nodeHeight };
-        const endX = p.x + size.width;
-        const endY = p.y + size.height;
-        if (endX > maxNodeX) maxNodeX = endX;
-        if (endY > maxNodeY) maxNodeY = endY;
-    }
-    finalWidth = Math.max(finalWidth, maxNodeX + config.margin);
-    finalHeight = Math.max(finalHeight, maxNodeY + config.margin);
-  }
-
-  return { hierarchy: hasHierarchy ? layoutHierarchy : undefined, width: finalWidth, height: finalHeight };
 }
