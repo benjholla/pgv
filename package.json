@@ -57,6 +57,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:packaging": "node test/packaging/verify-dist.mjs",
+    "test:memory": "node --expose-gc test/memory/verify-memory.mjs",
     "test:e2e": "playwright test --project=static",
     "test:e2e:update": "playwright test --update-snapshots --project=static",
     "test:e2e-dynamic": "playwright test --project=dynamic",
