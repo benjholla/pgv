@@ -31,3 +31,11 @@ describe("My Feature Performance", () => {
   });
 });
 ```
+
+## Memory & Footprint Regression Gates
+
+In addition to throughput microbenchmarks (`pnpm run bench`), the repository enforces deterministic memory and browser compositor footprint budgets in CI:
+
+- **Headless Node.js model & layout memory budgets (`pnpm run test:memory`):** Runs `test/memory/verify-memory.mjs` with `--expose-gc` against the built `dist/` ESM artifacts, verifying retained JS heap ceilings and near-linear scaling across the demo blog sample call graph, a 241-node compound call graph, 1,000- and 3,000-node layered CFGs, and 100-step diff churn.
+- **Browser GPU compositor, DOM, and JS heap E2E budgets (`pnpm run test:e2e`):** Runs `test/e2e/memory-footprint.spec.ts` and `test/e2e/compositing.spec.ts` via Playwright + Chrome DevTools Protocol (`LayerTree`, `Performance`, `HeapProfiler`), failing if compositor layer counts, estimated 3× DPR texture memory, DOM node counts, or post-`destroy()` heap/DOM retention exceed budgets.
+

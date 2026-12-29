@@ -39,6 +39,9 @@ jobs:
       - name: Verify package exports (Node ESM & standalone bundle)
         run: pnpm run test:packaging
 
+      - name: Verify Node.js model & layout memory footprint budgets
+        run: pnpm run test:memory
+
       - name: Verify API docs generation
         run: pnpm run docs
 
