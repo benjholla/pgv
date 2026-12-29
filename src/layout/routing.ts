@@ -511,6 +511,7 @@ export function buildPrecomputedEdgeRoutes(
   edgeRouting: ReadonlyMap<string, EdgeRoutingHint>,
   plan: ChannelRoutingPlan,
   defaultNodeSize: Size,
+  headerObstacles: readonly { x: number; y: number; w: number; h: number }[] = [],
 ): Map<string, { source: string; target: string; result: EdgeEndpointsResult }> {
   const routes = new Map<string, { source: string; target: string; result: EdgeEndpointsResult }>();
   const corridors = computeChannelCorridors(layered, orderedLayers, coords);
@@ -585,15 +586,18 @@ export function buildPrecomputedEdgeRoutes(
     });
   }
 
-  // 2. Materialize dedicated side-flank loops for self-loops (checking no solid node is intersected)
-  const solidRects: { id: string; x: number; y: number; w: number; h: number }[] = [];
+  // 2. Materialize dedicated side-flank loops for self-loops (checking no solid node or compound header is intersected)
+  const solidRects: { x: number; y: number; w: number; h: number }[] = [];
   for (const [id, p] of coords.positions.entries()) {
     const ch = coords.hierarchy?.get(id)?.children;
     const isExpanded = ch !== undefined && ch.length > 0 && ch.some((c) => coords.positions.has(c));
     if (!isExpanded) {
       const s = coords.nodeSizes.get(id) ?? defaultNodeSize;
-      solidRects.push({ id, x: p.x, y: p.y, w: s.width, h: s.height });
+      solidRects.push({ x: p.x, y: p.y, w: s.width, h: s.height });
     }
+  }
+  for (let i = 0; i < headerObstacles.length; i++) {
+    solidRects.push(headerObstacles[i]);
   }
 
   const segClearOfSolid = (x1: number, y1: number, x2: number, y2: number): boolean => {

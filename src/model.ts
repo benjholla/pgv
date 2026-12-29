@@ -1154,3 +1154,26 @@ export function traverseDfs(
 
   return visited;
 }
+
+const DEFAULT_NODE_TITLE_ATTRIBUTES = ["label", "name"] as const;
+
+/**
+ * Resolves the schema-driven display title for a node without any DOM dependency.
+ *
+ * Resolution order:
+ * 1. First non-empty string attribute matching `schema.nodeTitleAttributes` (or `["label", "name"]` if omitted).
+ * 2. `node.id`.
+ *
+ * @internal
+ */
+export function resolveNodeTitle(node: GraphNode, schema?: GraphSchema): string {
+  const titleAttrs = schema?.nodeTitleAttributes ?? DEFAULT_NODE_TITLE_ATTRIBUTES;
+  for (let i = 0; i < titleAttrs.length; i++) {
+    const candidate = node.attributes[titleAttrs[i]];
+    if (typeof candidate === "string" && candidate.length > 0) {
+      return candidate;
+    }
+  }
+  return node.id;
+}
+

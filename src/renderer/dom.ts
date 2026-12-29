@@ -1,4 +1,4 @@
-import type { AttributeValue, GraphNode, GraphSchema } from "../model";
+import { resolveNodeTitle, type AttributeValue, type GraphNode, type GraphSchema } from "../model";
 import type { GraphViewOptions } from "./types";
 
 export const PGV_VIEWPORT_CLASS = "pgv-viewport";
@@ -89,8 +89,6 @@ export function attributeToText(value: AttributeValue): string {
   return String(value);
 }
 
-const DEFAULT_NODE_TITLE_ATTRIBUTES = ["label", "name"] as const;
-
 /**
  * Resolves the human-readable display title for a node.
  *
@@ -113,15 +111,7 @@ export function getNodeTitle(
     }
   }
 
-  const titleAttrs = schema?.nodeTitleAttributes ?? DEFAULT_NODE_TITLE_ATTRIBUTES;
-  for (let i = 0; i < titleAttrs.length; i++) {
-    const candidate = node.attributes[titleAttrs[i]];
-    if (typeof candidate === "string" && candidate.length > 0) {
-      return candidate;
-    }
-  }
-
-  return node.id;
+  return resolveNodeTitle(node, schema);
 }
 
 export interface DropdownOption<T> {
