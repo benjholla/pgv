@@ -197,4 +197,101 @@ describe("Stage 7: Orthogonal channel edge routing", () => {
     expect(crossings).toBe(0);
     expect(overlaps).toBe(0);
   });
+
+  it("eliminates small horizontal jogs (<= 24px) on sample-call-graph.json, keeping aligned edges straight", () => {
+    const callGraphPath = path.resolve(
+      __dirname,
+      "../../examples/vite-blog/public/sample-call-graph.json",
+    );
+    const json = JSON.parse(fs.readFileSync(callGraphPath, "utf8")) as GraphSnapshotJson;
+    const graph = createGraphSnapshot(json);
+    const containment = new Set(graph.schema?.containment ?? []);
+    const layout = verticalLayout(graph, {
+      nodeWidth: 240,
+      nodeHeight: 94,
+      layerSpacing: 152,
+      nodeSpacing: 290,
+      margin: 36,
+    });
+
+    const segs = extractSegments(graph, layout, containment);
+    const smallJogs = segs.filter((s) => {
+      const isHoriz = Math.abs(s.y1 - s.y2) < 1e-6;
+      const len = Math.abs(s.x2 - s.x1);
+      return isHoriz && len > 1e-6 && len <= 24;
+    });
+    expect(smallJogs).toEqual([]);
+
+    const nameOf = (id: string) => String(graph.nodes.get(id)?.attributes?.["XCSG.name"] ?? id);
+    const findEdge = (srcName: string, tgtName: string) =>
+      [...graph.edges.values()].find(
+        (e) =>
+          !isContainmentEdge(e, containment) &&
+          nameOf(e.source) === srcName &&
+          nameOf(e.target) === tgtName,
+      )!;
+
+    // Directly aligned pairs must route as straight 2-point vertical lines
+    for (const [src, tgt] of [
+      ["rwhod", "udpsend"],
+      ["dfdsrch", "ibnew"],
+      ["dsinter", "freebuf"],
+    ] as const) {
+      const ep = edgeEndpoints(findEdge(src, tgt), layout)!;
+      expect(ep.path.length).toBe(2);
+      expect(Math.abs(ep.source.x - ep.target.x)).toBeLessThan(1e-6);
+    }
+
+    // Multi-rank edges leaving 2-out-degree callers must exit straight into their dummy lane
+    for (const [src, tgt] of [
+      ["lfsetup", "ibget"],
+      ["dgwrite", "freebuf"],
+      ["dsread", "freebuf"],
+    ] as const) {
+      const ep = edgeEndpoints(findEdge(src, tgt), layout)!;
+      expect(ep.path.length).toBe(4);
+      expect(Math.abs(ep.path[0].x - ep.path[1].x)).toBeLessThan(1e-6);
+    }
+  });
+
+  it("snaps nearly aligned ports straight for fan-in and fan-out without losing port separation", () => {
+    // Fan-in = 2 where directCaller sits directly above target and sideCaller arrives from the left
+    const fanInGraph = createGraphSnapshot({
+      nodes: [{ id: "side" }, { id: "direct" }, { id: "target" }],
+      edges: [
+        { id: "e-side", source: "side", target: "target" },
+        { id: "e-direct", source: "direct", target: "target" },
+      ],
+    });
+    const fanInLayout = verticalLayout(fanInGraph);
+    const segsIn = extractSegments(fanInGraph, fanInLayout, new Set());
+    const smallJogsIn = segsIn.filter(
+      (s) => Math.abs(s.y1 - s.y2) < 1e-6 && Math.abs(s.x2 - s.x1) > 1e-6 && Math.abs(s.x2 - s.x1) <= 24,
+    );
+    expect(smallJogsIn).toEqual([]);
+
+    const epSide = edgeEndpoints(fanInGraph.edges.get("e-side")!, fanInLayout)!;
+    const epDirect = edgeEndpoints(fanInGraph.edges.get("e-direct")!, fanInLayout)!;
+    expect(Math.abs(epSide.target.x - epDirect.target.x)).toBeGreaterThanOrEqual(10);
+
+    // Fan-out = 2 where one edge drops into a multi-rank dummy lane directly beneath root
+    const longEdgeGraph = createGraphSnapshot({
+      nodes: [{ id: "root" }, { id: "mid" }, { id: "sink" }],
+      edges: [
+        { id: "e-short", source: "root", target: "mid" },
+        { id: "e-long", source: "root", target: "sink" },
+        { id: "e-mid-sink", source: "mid", target: "sink" },
+      ],
+    });
+    const longLayout = verticalLayout(longEdgeGraph);
+    const segsLong = extractSegments(longEdgeGraph, longLayout, new Set());
+    const smallJogsLong = segsLong.filter(
+      (s) => Math.abs(s.y1 - s.y2) < 1e-6 && Math.abs(s.x2 - s.x1) > 1e-6 && Math.abs(s.x2 - s.x1) <= 24,
+    );
+    expect(smallJogsLong).toEqual([]);
+
+    const epShort = edgeEndpoints(longEdgeGraph.edges.get("e-short")!, longLayout)!;
+    const epLong = edgeEndpoints(longEdgeGraph.edges.get("e-long")!, longLayout)!;
+    expect(Math.abs(epShort.source.x - epLong.source.x)).toBeGreaterThanOrEqual(10);
+  });
 });

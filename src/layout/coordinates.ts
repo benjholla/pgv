@@ -12,6 +12,32 @@ export const COMPOUND_PAD = 40;
 /** Header height (px) reserved at the top of an expanded compound node. */
 export const COMPOUND_HEADER = 40;
 
+/** Left padding (px) inside `.pgv-compound-node-header` before the title text. */
+export const COMPOUND_HEADER_TITLE_LEFT_PAD = 16;
+
+/** Conservative average character width (px) for 13px semibold compound header titles. */
+export const COMPOUND_HEADER_CHAR_WIDTH = 8.5;
+
+/** Breathing margin (px) reserved to the right of a compound header title. */
+export const COMPOUND_HEADER_TITLE_MARGIN = 12;
+
+/** Right-side width (px) reserved for the compound header collapse toggle button and padding. */
+export const COMPOUND_HEADER_TOGGLE_CLEAR = 56;
+
+/**
+ * Estimates the horizontal width (px) reserved on the left side of a compound node header
+ * so routed edges never cross over the header title text.
+ *
+ * @internal
+ */
+export function estimateCompoundHeaderTitleWidth(title: string): number {
+  return (
+    COMPOUND_HEADER_TITLE_LEFT_PAD +
+    Math.ceil(title.length * COMPOUND_HEADER_CHAR_WIDTH) +
+    COMPOUND_HEADER_TITLE_MARGIN
+  );
+}
+
 /** Horizontal width (px) allocated to a virtual dummy-node lane. */
 export const DUMMY_NODE_WIDTH = 16;
 

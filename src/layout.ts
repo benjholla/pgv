@@ -53,15 +53,20 @@ function findClosestCoordinateIndex(arr: ArrayLike<number>, val: number): number
   return dHigh <= dLow ? high : low;
 }
 
-import type { GraphSnapshot, GraphEdge , GraphSchema} from "./model";
-import { isContainmentEdge, traverseDfs } from "./model";
+import type { GraphSnapshot, GraphEdge, GraphSchema } from "./model";
+import { isContainmentEdge, resolveNodeTitle, traverseDfs } from "./model";
 import {
   countBilayerCrossings,
   insertDummyNodes,
   minimizeCrossings,
   type WorkingEdge,
 } from "./layout/crossing";
-import { assignCoordinates } from "./layout/coordinates";
+import {
+  assignCoordinates,
+  COMPOUND_HEADER,
+  COMPOUND_HEADER_TOGGLE_CLEAR,
+  estimateCompoundHeaderTitleWidth,
+} from "./layout/coordinates";
 import { buildPrecomputedEdgeRoutes, planChannelRouting } from "./layout/routing";
 
 export { countBilayerCrossings, insertDummyNodes };
@@ -328,13 +333,17 @@ export function verticalLayout(
     coordOptions,
   );
 
-  let edgeRouting = computeEdgeRoutingHints(
+  const edgeRouting = computeEdgeRoutingHints(
     graph,
+    effectiveSchema,
     edgeOutgoing,
     edgeIncoming,
     coords.positions,
     coords.nodeSizes,
     coords.dummyPositions,
+    coords.hierarchy,
+    layered.ranks,
+    layered.dummyNodes,
     layered.edgeChains,
     cycleFree.reversedEdgeIds,
     config,
@@ -370,6 +379,15 @@ export function verticalLayout(
     height: config.nodeHeight,
   });
 
+  const headerObstacles = computeCompoundHeaderObstacles(
+    graph,
+    effectiveSchema,
+    coords.positions,
+    coords.nodeSizes,
+    coords.hierarchy,
+    config.collapsedNodes,
+  );
+
   // Stage 7B: Precompute orthogonal channel routes for forward edges and dedicated side-loops for self-loops
   const precomputedRoutes = buildPrecomputedEdgeRoutes(
     layered,
@@ -380,6 +398,7 @@ export function verticalLayout(
     edgeRouting,
     routingPlan,
     defaultNodeSize,
+    headerObstacles,
   );
 
   const snapshot: LayoutSnapshot = Object.freeze({
@@ -393,6 +412,7 @@ export function verticalLayout(
   });
 
   layoutCollapsedNodesCache.set(snapshot, new Set(config.collapsedNodes));
+  layoutHeaderObstaclesCache.set(snapshot, headerObstacles);
   precomputedEdgeRoutesCache.set(snapshot, precomputedRoutes);
   return snapshot;
 }
@@ -785,6 +805,10 @@ interface RoutingContext {
 
 const routingContextCache = new WeakMap<LayoutSnapshot, RoutingContext>();
 const layoutCollapsedNodesCache = new WeakMap<LayoutSnapshot, ReadonlySet<string>>();
+const layoutHeaderObstaclesCache = new WeakMap<
+  LayoutSnapshot,
+  readonly { x: number; y: number; w: number; h: number }[]
+>();
 const precomputedEdgeRoutesCache = new WeakMap<
   LayoutSnapshot,
   ReadonlyMap<string, { source: string; target: string; result: EdgeEndpointsResult }>
@@ -848,6 +872,7 @@ function getRoutingContext(layout: LayoutSnapshot): RoutingContext {
   const ys: number[] = [];
 
   const collapsedSet = layoutCollapsedNodesCache.get(layout);
+  const cachedHeaderObstacles = layoutHeaderObstaclesCache.get(layout);
 
   for (const [id, pos] of layout.positions.entries()) {
     const size = layout.nodeSizes?.get(id) || layout.nodeSize;
@@ -862,11 +887,20 @@ function getRoutingContext(layout: LayoutSnapshot): RoutingContext {
       !(collapsedSet?.has(id) ?? false);
     if (!isExpandedCompound) {
       rects.push(pos.x, pos.y, size.width, size.height);
+    } else {
+      ys.push(pos.y + COMPOUND_HEADER + margin);
     }
 
     // Register both horizontal and vertical node centerlines so the grid stays symmetric.
     xs.push(pos.x - margin, pos.x + size.width + margin, pos.x + size.width / 2);
     ys.push(pos.y - margin, pos.y + size.height + margin, pos.y + size.height / 2);
+  }
+
+  if (cachedHeaderObstacles) {
+    for (let i = 0; i < cachedHeaderObstacles.length; i++) {
+      const obs = cachedHeaderObstacles[i];
+      rects.push(obs.x, obs.y, obs.w, obs.h);
+    }
   }
 
   xs.push(-margin, layout.width + margin);
@@ -1613,19 +1647,226 @@ function estimateNodeHeight(graph: GraphSnapshot, id: string, config: Required<V
   return config.nodeHeight + 4 + (attrCount * 14) + ((attrCount - 1) * 2);
 }
 
+/** Horizontal inset (px) kept between node side edges and outermost edge ports. */
+const PORT_EDGE_MARGIN = 8;
+
+/** Default center-to-center spacing (px) between adjacent ports on the same node face. */
+const DEFAULT_PORT_SPACING = 16;
+
+/** Minimum spacing (px) below which symmetric header-constrained ports switch to full-window distribution. */
+const MIN_SYMMETRIC_PORT_SPACING = 8;
+
+/** Maximum horizontal misalignment (px) snapped straight to eliminate tiny orthogonal jogs. */
+const PORT_SNAP_THRESHOLD = 24;
+
+/** Minimum fallback gap (px) preserved between adjacent ports when snapping tight port groups. */
+const MIN_SNAP_PORT_GAP = 10;
+
+interface HeaderObstacleRect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/**
+ * Computes reserved obstacle rectangles for every expanded compound node's header title
+ * (left) and collapse toggle (right) so A* fallback routing and self-loops keep them clear.
+ */
+function computeCompoundHeaderObstacles(
+  graph: GraphSnapshot,
+  schema: GraphSchema | undefined,
+  positions: ReadonlyMap<string, Point>,
+  nodeSizes: ReadonlyMap<string, Size>,
+  hierarchy: ReadonlyMap<string, { parent: string | null; children: string[] }> | undefined,
+  collapsedNodes: ReadonlySet<string>,
+): readonly HeaderObstacleRect[] {
+  if (!hierarchy) return [];
+  const obstacles: HeaderObstacleRect[] = [];
+
+  for (const [id, pos] of positions.entries()) {
+    const entry = hierarchy.get(id);
+    if (!entry || entry.children.length === 0 || collapsedNodes.has(id)) continue;
+    const size = nodeSizes.get(id);
+    if (!size || size.width <= 0 || size.height <= 0) continue;
+
+    const node = graph.nodes.get(id);
+    const title = node ? resolveNodeTitle(node, schema) : id;
+    const headerH = Math.min(COMPOUND_HEADER, size.height);
+    const titleW = Math.min(size.width, estimateCompoundHeaderTitleWidth(title));
+    if (titleW > 0) {
+      obstacles.push({ x: pos.x, y: pos.y, w: titleW, h: headerH });
+    }
+
+    const toggleLeft = Math.max(pos.x + titleW, pos.x + size.width - COMPOUND_HEADER_TOGGLE_CLEAR);
+    const toggleW = pos.x + size.width - toggleLeft;
+    if (toggleW > 0) {
+      obstacles.push({ x: toggleLeft, y: pos.y, w: toggleW, h: headerH });
+    }
+  }
+
+  return obstacles;
+}
+
+interface NodePortBand {
+  readonly edgeIds: string[];
+  readonly xs: number[];
+  readonly locked: Uint8Array;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly preferredGap: number;
+  readonly minGap: number;
+}
+
+/**
+ * Checks whether port `idx` in `band` can move to `targetX` while staying strictly within
+ * `[band.minX, band.maxX]`, preserving strict left-to-right monotonicity with at least `gap`
+ * clearance, and never moving any already-locked port.
+ */
+function canSnapPortInBand(
+  band: NodePortBand,
+  idx: number,
+  targetX: number,
+  gap: number,
+): boolean {
+  if (band.locked[idx] && Math.abs(band.xs[idx] - targetX) > 0.5) return false;
+  if (targetX < band.minX - 1e-6 || targetX > band.maxX + 1e-6) return false;
+
+  const xs = band.xs;
+  const locked = band.locked;
+  const n = xs.length;
+
+  // Sweep leftward only across neighbors that would be pushed
+  let cur = targetX;
+  for (let k = idx - 1; k >= 0; k--) {
+    const limit = cur - gap;
+    if (xs[k] <= limit + 1e-6) break;
+    if (locked[k]) return false;
+    cur = limit;
+    if (cur < band.minX - 1e-6) return false;
+  }
+
+  // Sweep rightward only across neighbors that would be pushed
+  cur = targetX;
+  for (let k = idx + 1; k < n; k++) {
+    const limit = cur + gap;
+    if (xs[k] >= limit - 1e-6) break;
+    if (locked[k]) return false;
+    cur = limit;
+    if (cur > band.maxX + 1e-6) return false;
+  }
+
+  return true;
+}
+
+/**
+ * Applies a previously validated port snap at `idx -> targetX` in-place and locks `idx`.
+ */
+function commitSnapPortInBand(
+  band: NodePortBand,
+  idx: number,
+  targetX: number,
+  gap: number,
+): void {
+  const xs = band.xs;
+  const n = xs.length;
+  xs[idx] = targetX;
+  band.locked[idx] = 1;
+
+  for (let k = idx - 1; k >= 0; k--) {
+    const limit = xs[k + 1] - gap;
+    if (xs[k] <= limit + 1e-6) break;
+    xs[k] = limit;
+  }
+  for (let k = idx + 1; k < n; k++) {
+    const limit = xs[k - 1] + gap;
+    if (xs[k] >= limit - 1e-6) break;
+    xs[k] = limit;
+  }
+}
+
+/**
+ * Attempts to snap `idx` in `band` to `targetX`, preferring `band.preferredGap` before
+ * falling back to `band.minGap`. Returns the gap that succeeded, or `-1` if infeasible.
+ */
+function findFeasibleSnapGap(band: NodePortBand, idx: number, targetX: number): number {
+  if (canSnapPortInBand(band, idx, targetX, band.preferredGap)) {
+    return band.preferredGap;
+  }
+  if (
+    band.minGap < band.preferredGap - 1e-6 &&
+    canSnapPortInBand(band, idx, targetX, band.minGap)
+  ) {
+    return band.minGap;
+  }
+  return -1;
+}
+
+function distributePortXs(
+  centerX: number,
+  total: number,
+  minX: number,
+  maxX: number,
+): { xs: number[]; spacing: number } {
+  if (total <= 0) return { xs: [], spacing: DEFAULT_PORT_SPACING };
+  if (total === 1) {
+    const x = Math.max(minX, Math.min(maxX, centerX));
+    return { xs: [x], spacing: DEFAULT_PORT_SPACING };
+  }
+
+  const availW = Math.max(0, maxX - minX);
+  const idealHalf = ((total - 1) / 2) * DEFAULT_PORT_SPACING;
+
+  // Case 1: Ideal symmetric spread fits completely inside [minX, maxX]
+  if (centerX - idealHalf >= minX - 1e-6 && centerX + idealHalf <= maxX + 1e-6) {
+    const xs = new Array<number>(total);
+    for (let i = 0; i < total; i++) {
+      xs[i] = centerX + (i - (total - 1) / 2) * DEFAULT_PORT_SPACING;
+    }
+    return { xs, spacing: DEFAULT_PORT_SPACING };
+  }
+
+  // Case 2: Center lies inside [minX, maxX] and symmetric compression keeps clean spacing
+  if (centerX > minX && centerX < maxX) {
+    const symHalf = Math.min(centerX - minX, maxX - centerX);
+    const symSpacing = (2 * symHalf) / (total - 1);
+    if (symSpacing >= MIN_SYMMETRIC_PORT_SPACING) {
+      const xs = new Array<number>(total);
+      for (let i = 0; i < total; i++) {
+        xs[i] = centerX + (i - (total - 1) / 2) * symSpacing;
+      }
+      return { xs, spacing: symSpacing };
+    }
+  }
+
+  // Case 3: Use the full clear window [minX, maxX] shifted minimally toward centerX
+  const spacing = Math.min(DEFAULT_PORT_SPACING, availW / (total - 1));
+  const span = spacing * (total - 1);
+  const startX = Math.max(minX, Math.min(maxX - span, centerX - span / 2));
+  const xs = new Array<number>(total);
+  for (let i = 0; i < total; i++) {
+    xs[i] = startX + i * spacing;
+  }
+  return { xs, spacing };
+}
+
 function computeEdgeRoutingHints(
   graph: GraphSnapshot,
+  schema: GraphSchema | undefined,
   edgeOutgoing: ReadonlyMap<string, readonly string[]>,
   edgeIncoming: ReadonlyMap<string, readonly string[]>,
   positions: ReadonlyMap<string, Point>,
   nodeSizes: ReadonlyMap<string, Size>,
   dummyPositions: ReadonlyMap<string, Point>,
+  hierarchy: ReadonlyMap<string, { parent: string | null; children: string[] }> | undefined,
+  ranks: ReadonlyMap<string, number>,
+  dummyNodes: ReadonlySet<string>,
   edgeChains: ReadonlyMap<string, readonly string[]>,
   reversedEdgeIds: ReadonlySet<string>,
   config: Required<VerticalLayoutOptions>,
 ) {
   const edgeRouting = new Map<string, EdgeRoutingHint>();
-  const defaultSpacing = 16;
+  const defaultSpacing = DEFAULT_PORT_SPACING;
 
   const getCenterX = (id: string): number => {
     const dummy = dummyPositions.get(id);
@@ -1636,9 +1877,58 @@ function computeEdgeRoutingHints(
     return pos.x + size.width / 2;
   };
 
+  // Precompute each expanded compound container's minimum rank and reserved header clear window
+  const containerMinRank = new Map<string, number>();
+  const containerHeaderClearWindow = new Map<string, { minX: number; maxX: number }>();
+
+  if (hierarchy) {
+    for (const [id, r] of ranks.entries()) {
+      if (dummyNodes.has(id)) continue;
+      let curr = hierarchy.get(id)?.parent ?? null;
+      const seen = new Set<string>();
+      while (curr !== null && !seen.has(curr)) {
+        seen.add(curr);
+        const prev = containerMinRank.get(curr);
+        if (prev === undefined || r < prev) {
+          containerMinRank.set(curr, r);
+        }
+        curr = hierarchy.get(curr)?.parent ?? null;
+      }
+    }
+
+    for (const [id, entry] of hierarchy.entries()) {
+      if (entry.children.length === 0 || config.collapsedNodes.has(id)) continue;
+      const pos = positions.get(id);
+      const size = nodeSizes.get(id);
+      if (!pos || !size) continue;
+      const node = graph.nodes.get(id);
+      const title = node ? resolveNodeTitle(node, schema) : id;
+      const titleClear = estimateCompoundHeaderTitleWidth(title);
+      containerHeaderClearWindow.set(id, {
+        minX: pos.x + titleClear,
+        maxX: pos.x + size.width - COMPOUND_HEADER_TOGGLE_CLEAR,
+      });
+    }
+  }
+
+  const isDescendantOf = (nodeId: string, ancestorId: string): boolean => {
+    if (!hierarchy) return false;
+    let curr = hierarchy.get(nodeId)?.parent ?? null;
+    const seen = new Set<string>();
+    while (curr !== null && !seen.has(curr)) {
+      if (curr === ancestorId) return true;
+      seen.add(curr);
+      curr = hierarchy.get(curr)?.parent ?? null;
+    }
+    return false;
+  };
+
   // Sort outgoing edges per source node by X coordinate of their adjacent chain waypoint
   // (or target center X) so ports never cross immediately at the node boundary.
   const sortedOutIndex = new Map<string, { index: number; total: number }>();
+  const outBands = new Map<string, NodePortBand>();
+  const edgeOutBandRef = new Map<string, { nodeId: string; idx: number }>();
+
   for (const [sourceId, rawList] of edgeOutgoing.entries()) {
     const visibleList: { id: string; primaryX: number; fallbackX: number }[] = [];
     for (let i = 0; i < rawList.length; i++) {
@@ -1669,20 +1959,43 @@ function computeEdgeRoutingHints(
     for (let i = 0; i < total; i++) {
       sortedOutIndex.set(visibleList[i].id, { index: i, total });
     }
-    // Preserve deterministic fallback indices for any edges with unpositioned endpoints
-    if (total === 0 && rawList.length > 0) {
+    if (total > 0 && positions.has(sourceId)) {
+      const pos = positions.get(sourceId)!;
+      const width = nodeSizes.get(sourceId)?.width ?? config.nodeWidth;
+      const minX = pos.x + Math.min(PORT_EDGE_MARGIN, width / 2);
+      const maxX = pos.x + width - Math.min(PORT_EDGE_MARGIN, width / 2);
+      const { xs, spacing } = distributePortXs(pos.x + width / 2, total, minX, maxX);
+      const edgeIds = visibleList.map((e) => e.id);
+      const band: NodePortBand = {
+        edgeIds,
+        xs,
+        locked: new Uint8Array(total),
+        minX,
+        maxX,
+        preferredGap: Math.min(defaultSpacing, spacing),
+        minGap: Math.min(MIN_SNAP_PORT_GAP, spacing),
+      };
+      outBands.set(sourceId, band);
+      for (let i = 0; i < total; i++) {
+        edgeOutBandRef.set(edgeIds[i], { nodeId: sourceId, idx: i });
+      }
+    } else if (total === 0 && rawList.length > 0) {
+      // Preserve deterministic fallback indices for any edges with unpositioned endpoints
       for (let i = 0; i < rawList.length; i++) {
         sortedOutIndex.set(rawList[i], { index: i, total: rawList.length });
       }
     }
-    void sourceId;
   }
 
   // Sort incoming edges per target node by X coordinate of their adjacent chain waypoint
-  // (or source center X) so fan-in edges arrive monotonically left-to-right.
+  // (or source center X) so fan-in edges arrive monotonically left-to-right, and reserve
+  // clear horizontal windows for any ancestor compound headers crossed by incoming edges.
   const sortedInIndex = new Map<string, { index: number; total: number }>();
+  const inBands = new Map<string, NodePortBand>();
+  const edgeInBandRef = new Map<string, { nodeId: string; idx: number }>();
+
   for (const [targetId, rawList] of edgeIncoming.entries()) {
-    const visibleList: { id: string; primaryX: number; fallbackX: number }[] = [];
+    const visibleList: { id: string; source: string; primaryX: number; fallbackX: number }[] = [];
     for (let i = 0; i < rawList.length; i++) {
       const edgeId = rawList[i];
       const edge = graph.edges.get(edgeId);
@@ -1697,6 +2010,7 @@ function computeEdgeRoutingHints(
       }
       visibleList.push({
         id: edgeId,
+        source: edge.source,
         primaryX: getCenterX(prevWaypointId),
         fallbackX: getCenterX(edge.source),
       });
@@ -1710,17 +2024,213 @@ function computeEdgeRoutingHints(
     for (let i = 0; i < total; i++) {
       sortedInIndex.set(visibleList[i].id, { index: i, total });
     }
-    if (total === 0 && rawList.length > 0) {
+    if (total > 0 && positions.has(targetId)) {
+      const pos = positions.get(targetId)!;
+      const width = nodeSizes.get(targetId)?.width ?? config.nodeWidth;
+      const nodeMinX = pos.x + Math.min(PORT_EDGE_MARGIN, width / 2);
+      const nodeMaxX = pos.x + width - Math.min(PORT_EDGE_MARGIN, width / 2);
+
+      let effMinX = nodeMinX;
+      let effMaxX = nodeMaxX;
+
+      if (hierarchy) {
+        const targetRank = ranks.get(targetId);
+        let anc = hierarchy.get(targetId)?.parent ?? null;
+        const seen = new Set<string>();
+        while (anc !== null && !seen.has(anc)) {
+          seen.add(anc);
+          const clearWin = containerHeaderClearWindow.get(anc);
+          if (clearWin && targetRank !== undefined && containerMinRank.get(anc) === targetRank) {
+            // Only constrain ports when at least one incoming edge enters from outside `anc`
+            // (crossing `anc`'s top header bar).
+            let crossesHeader = false;
+            for (let k = 0; k < visibleList.length; k++) {
+              const src = visibleList[k].source;
+              if (src !== targetId && src !== anc && !isDescendantOf(src, anc)) {
+                crossesHeader = true;
+                break;
+              }
+            }
+            if (crossesHeader) {
+              if (clearWin.minX > effMinX) effMinX = clearWin.minX;
+              if (clearWin.maxX < effMaxX) effMaxX = clearWin.maxX;
+            }
+          }
+          anc = hierarchy.get(anc)?.parent ?? null;
+        }
+      }
+
+      // Guard against extremely long compound titles on narrow nodes: never push ports outside node bounds
+      if (effMinX > effMaxX) {
+        effMaxX = Math.min(nodeMaxX, Math.max(nodeMinX, effMaxX));
+        const minNeededSpan = Math.min(nodeMaxX - nodeMinX, Math.max(0, (total - 1) * 4));
+        effMinX = Math.min(effMaxX, Math.max(nodeMinX, effMaxX - minNeededSpan));
+      }
+
+      const { xs, spacing } = distributePortXs(pos.x + width / 2, total, effMinX, effMaxX);
+      const edgeIds = visibleList.map((e) => e.id);
+      const band: NodePortBand = {
+        edgeIds,
+        xs,
+        locked: new Uint8Array(total),
+        minX: effMinX,
+        maxX: effMaxX,
+        preferredGap: Math.min(defaultSpacing, spacing),
+        minGap: Math.min(MIN_SNAP_PORT_GAP, spacing),
+      };
+      inBands.set(targetId, band);
+      for (let i = 0; i < total; i++) {
+        edgeInBandRef.set(edgeIds[i], { nodeId: targetId, idx: i });
+      }
+    } else if (total === 0 && rawList.length > 0) {
       for (let i = 0; i < rawList.length; i++) {
         sortedInIndex.set(rawList[i], { index: i, total: rawList.length });
       }
     }
-    void targetId;
   }
 
-  const computeOffset = (index: number, total: number, nodeWidth: number): number => {
+  // Snap nearly aligned ports straight so direct edges and dummy-lane entries run vertically
+  // without tiny orthogonal steps, while strictly preserving monotonic order and header clearance.
+  const dummySnapCandidates: {
+    edgeId: string;
+    isStart: boolean;
+    band: NodePortBand;
+    idx: number;
+    targetX: number;
+    dx: number;
+  }[] = [];
+  const directSnapCandidates: {
+    edgeId: string;
+    outBand: NodePortBand;
+    outIdx: number;
+    inBand: NodePortBand;
+    inIdx: number;
+    dx: number;
+  }[] = [];
+
+  for (const [edgeId, chain] of edgeChains.entries()) {
+    if (reversedEdgeIds.has(edgeId) || chain.length < 2) continue;
+    const outRef = edgeOutBandRef.get(edgeId);
+    const inRef = edgeInBandRef.get(edgeId);
+    if (!outRef || !inRef) continue;
+    const outBand = outBands.get(outRef.nodeId);
+    const inBand = inBands.get(inRef.nodeId);
+    if (!outBand || !inBand) continue;
+
+    if (chain.length === 2) {
+      const sx = outBand.xs[outRef.idx];
+      const tx = inBand.xs[inRef.idx];
+      const dx = Math.abs(sx - tx);
+      if (dx <= 0.5) {
+        // Already straight: lock both ports so neighboring snaps never bend a straight spine
+        outBand.locked[outRef.idx] = 1;
+        inBand.locked[inRef.idx] = 1;
+      } else if (dx <= PORT_SNAP_THRESHOLD) {
+        directSnapCandidates.push({
+          edgeId,
+          outBand,
+          outIdx: outRef.idx,
+          inBand,
+          inIdx: inRef.idx,
+          dx,
+        });
+      }
+    } else {
+      const firstDummy = dummyPositions.get(chain[1]);
+      if (firstDummy) {
+        const dxStart = Math.abs(outBand.xs[outRef.idx] - firstDummy.x);
+        if (dxStart <= 0.5) {
+          outBand.locked[outRef.idx] = 1;
+        } else if (dxStart <= PORT_SNAP_THRESHOLD) {
+          dummySnapCandidates.push({
+            edgeId,
+            isStart: true,
+            band: outBand,
+            idx: outRef.idx,
+            targetX: firstDummy.x,
+            dx: dxStart,
+          });
+        }
+      }
+      const lastDummy = dummyPositions.get(chain[chain.length - 2]);
+      if (lastDummy) {
+        const dxEnd = Math.abs(inBand.xs[inRef.idx] - lastDummy.x);
+        if (dxEnd <= 0.5) {
+          inBand.locked[inRef.idx] = 1;
+        } else if (dxEnd <= PORT_SNAP_THRESHOLD) {
+          dummySnapCandidates.push({
+            edgeId,
+            isStart: false,
+            band: inBand,
+            idx: inRef.idx,
+            targetX: lastDummy.x,
+            dx: dxEnd,
+          });
+        }
+      }
+    }
+  }
+
+  // Pass 1: Snap dummy-adjacent ports to their fixed dummy lanes (smallest jog first, deterministic tie-break)
+  dummySnapCandidates.sort((a, b) => {
+    if (Math.abs(a.dx - b.dx) > 1e-6) return a.dx - b.dx;
+    if (a.isStart !== b.isStart) return a.isStart ? -1 : 1;
+    return a.edgeId.localeCompare(b.edgeId);
+  });
+  for (let i = 0; i < dummySnapCandidates.length; i++) {
+    const c = dummySnapCandidates[i];
+    const gap = findFeasibleSnapGap(c.band, c.idx, c.targetX);
+    if (gap >= 0) {
+      commitSnapPortInBand(c.band, c.idx, c.targetX, gap);
+    }
+  }
+
+  // Pass 2: Snap direct span-1 edges (prefer keeping 1-port endpoints centered)
+  directSnapCandidates.sort((a, b) => {
+    if (Math.abs(a.dx - b.dx) > 1e-6) return a.dx - b.dx;
+    return a.edgeId.localeCompare(b.edgeId);
+  });
+  for (let i = 0; i < directSnapCandidates.length; i++) {
+    const c = directSnapCandidates[i];
+    const sx = c.outBand.xs[c.outIdx];
+    const tx = c.inBand.xs[c.inIdx];
+    if (Math.abs(sx - tx) <= 0.5) {
+      c.outBand.locked[c.outIdx] = 1;
+      c.inBand.locked[c.inIdx] = 1;
+      continue;
+    }
+
+    const outTotal = c.outBand.xs.length;
+    const inTotal = c.inBand.xs.length;
+    const mid = (sx + tx) / 2;
+    const targets = outTotal <= inTotal ? [sx, tx, mid] : [tx, sx, mid];
+
+    for (let t = 0; t < targets.length; t++) {
+      const candX = targets[t];
+      const outGap =
+        Math.abs(sx - candX) <= 0.5 ? 0 : findFeasibleSnapGap(c.outBand, c.outIdx, candX);
+      if (outGap < 0) continue;
+      const inGap =
+        Math.abs(tx - candX) <= 0.5 ? 0 : findFeasibleSnapGap(c.inBand, c.inIdx, candX);
+      if (inGap < 0) continue;
+
+      if (outGap > 0) {
+        commitSnapPortInBand(c.outBand, c.outIdx, candX, outGap);
+      } else {
+        c.outBand.locked[c.outIdx] = 1;
+      }
+      if (inGap > 0) {
+        commitSnapPortInBand(c.inBand, c.inIdx, candX, inGap);
+      } else {
+        c.inBand.locked[c.inIdx] = 1;
+      }
+      break;
+    }
+  }
+
+  const computeFallbackOffset = (index: number, total: number, nodeWidth: number): number => {
     if (total <= 1) return 0;
-    const maxOffset = Math.max(0, nodeWidth / 2 - 8);
+    const maxOffset = Math.max(0, nodeWidth / 2 - PORT_EDGE_MARGIN);
     if (maxOffset === 0) return 0;
     const effectiveSpacing = Math.min(defaultSpacing, (2 * maxOffset) / (total - 1));
     return (index - (total - 1) / 2) * effectiveSpacing;
@@ -1742,8 +2252,20 @@ function computeEdgeRoutingHints(
 
     const sourceWidth = nodeSizes.get(edge.source)?.width ?? config.nodeWidth;
     const targetWidth = nodeSizes.get(edge.target)?.width ?? config.nodeWidth;
-    const sOffset = computeOffset(outMeta.index, outMeta.total, sourceWidth);
-    const tOffset = computeOffset(inMeta.index, inMeta.total, targetWidth);
+
+    const outRef = edgeOutBandRef.get(edge.id);
+    const srcPos = positions.get(edge.source);
+    const sOffset =
+      outRef && srcPos
+        ? outBands.get(outRef.nodeId)!.xs[outRef.idx] - (srcPos.x + sourceWidth / 2)
+        : computeFallbackOffset(outMeta.index, outMeta.total, sourceWidth);
+
+    const inRef = edgeInBandRef.get(edge.id);
+    const tgtPos = positions.get(edge.target);
+    const tOffset =
+      inRef && tgtPos
+        ? inBands.get(inRef.nodeId)!.xs[inRef.idx] - (tgtPos.x + targetWidth / 2)
+        : computeFallbackOffset(inMeta.index, inMeta.total, targetWidth);
 
     edgeRouting.set(edge.id, Object.freeze({
       sourceOffsetPx: sOffset,
