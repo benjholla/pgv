@@ -242,13 +242,9 @@ describe("Compound Node Layout and Routing Behavior", () => {
     assertOrthogonalPath(ep2!);
   });
 
-  // Target invariant: no two visible nodes or compound containers may overlap unless
-  // one is an ancestor of the other in `layout.hierarchy`.
-  // Currently fails because post-hoc compound wrapping (`pad=40`, `header=40`) does not
-  // reserve horizontal/vertical compound spacing or enforce consistent sibling ordering.
-  // Path to re-enablement: promote `it.fails` to `it` once Stage 4–5 (hierarchical
-  // crossing minimization + compound-aware Brandes-Köpf coordinate assignment) land.
-  it.fails("keeps all non-nested nodes and containers strictly disjoint on nestedGraph (expanded and collapsed)", () => {
+  // Strict disjoint-ancestry non-overlap invariant: no two visible nodes or compound
+  // containers may overlap unless one is an ancestor of the other in `layout.hierarchy`.
+  it("keeps all non-nested nodes and containers strictly disjoint on nestedGraph (expanded and collapsed)", () => {
     const expanded = verticalLayout(nestedGraph, {}, schema);
     assertNoNonNestedOverlaps(expanded);
 
@@ -256,10 +252,8 @@ describe("Compound Node Layout and Routing Behavior", () => {
     assertNoNonNestedOverlaps(collapsedInner);
   });
 
-  // Same target invariant on the real 67-node Xinu call graph (`Xinu -> *.c -> functions`).
-  // Currently produces 93 overlaps (62 sibling `.c` overlaps + 31 unrelated collisions).
-  // Promote `it.fails` to `it` once Stage 4–5 compound bounds/padding reservation lands.
-  it.fails("keeps all non-nested nodes and containers strictly disjoint on sample-call-graph.json", () => {
+  // Same non-overlap invariant on the real 67-node Xinu call graph (`Xinu -> *.c -> functions`).
+  it("keeps all non-nested nodes and containers strictly disjoint on sample-call-graph.json", () => {
     const callGraphPath = path.resolve(
       __dirname,
       "../../examples/vite-blog/public/sample-call-graph.json",
