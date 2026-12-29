@@ -143,6 +143,8 @@
   position: relative;
   width: 100%;
   touch-action: none;
+  isolation: isolate;
+  z-index: 0;
 }
 
 .pgv-pan-zoom-layer {
@@ -204,8 +206,6 @@
   border-radius: 6px;
   overflow: hidden;
   background: var(--pgv-controls-bg);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--pgv-controls-border);
   display: none;
   box-sizing: border-box;
@@ -237,8 +237,6 @@
   gap: 12px;
   padding: 8px;
   background: var(--pgv-controls-bg);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--pgv-controls-border);
   border-radius: 6px;
   box-sizing: border-box;
@@ -1047,8 +1045,6 @@
     inset 0 0 0 1px var(--pgv-node-border, #d1d5db);
   border-radius: var(--pgv-node-radius, 8px);
   padding: 0;
-  transition: transform var(--pgv-transition-speed) ease;
-  will-change: transform;
 }
 
 @media (hover: hover) {
