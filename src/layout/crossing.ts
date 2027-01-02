@@ -363,6 +363,7 @@ interface LayerTreeNode {
   readonly id: string;
   readonly isLeaf: boolean;
   readonly children: LayerTreeNode[];
+  readonly orderIndex: number;
   weight: number;
 }
 
@@ -374,7 +375,7 @@ function buildLayerTree(
   layer: readonly string[],
   meta: HierarchyMeta,
 ): LayerTreeNode {
-  const root: LayerTreeNode = { id: "\0ROOT", isLeaf: false, children: [], weight: 0 };
+  const root: LayerTreeNode = { id: "\0ROOT", isLeaf: false, children: [], orderIndex: 0, weight: 0 };
   const nodeMap = new Map<string, LayerTreeNode>();
 
   for (let i = 0; i < layer.length; i++) {
@@ -386,7 +387,7 @@ function buildLayerTree(
       const isLeaf = c === chain.length - 1;
       let existing = nodeMap.get(id);
       if (!existing) {
-        existing = { id, isLeaf, children: [], weight: 0 };
+        existing = { id, isLeaf, children: [], orderIndex: parent.children.length, weight: 0 };
         nodeMap.set(id, existing);
         parent.children.push(existing);
       }
@@ -418,7 +419,9 @@ function flattenLayerTree(root: LayerTreeNode): string[] {
 
 /**
  * Sorts `children` of a single container node in `buildLayerTree`:
- * - Single-rank children (leaves, dummies, and 1-rank compounds) sort freely by `weight`.
+ * - Single-rank children (leaves, dummies, and 1-rank compounds) sort freely by `weight`
+ *   with stable tie-breaking (`orderIndex`) so equal-weight fan-in/fan-out siblings keep
+ *   their opposite-sweep ordering instead of reverting to arbitrary ID order.
  * - Multi-rank compound children strictly preserve their global relative order from `multiRankOrder`,
  *   preventing sibling compound bounding boxes from twisting/overlapping across ranks.
  */
@@ -442,7 +445,8 @@ function sortContainerChildren(
   }
 
   const cmpWeight = (a: LayerTreeNode, b: LayerTreeNode) => {
-    if (a.weight !== b.weight) return a.weight - b.weight;
+    if (Math.abs(a.weight - b.weight) > 1e-9) return a.weight - b.weight;
+    if (a.orderIndex !== b.orderIndex) return a.orderIndex - b.orderIndex;
     return a.id.localeCompare(b.id);
   };
 
@@ -494,7 +498,10 @@ function sortContainerChildren(
   while (fi < fixed.length && ri < free.length) {
     const fw = fixedEffectiveWeight.get(fixed[fi].id)!;
     const rw = free[ri].weight;
-    if (rw < fw || (rw === fw && free[ri].id.localeCompare(fixed[fi].id) < 0)) {
+    if (
+      rw < fw - 1e-9 ||
+      (Math.abs(rw - fw) <= 1e-9 && free[ri].orderIndex < fixed[fi].orderIndex)
+    ) {
       children[outIdx++] = free[ri++];
     } else {
       children[outIdx++] = fixed[fi++];
@@ -914,6 +921,533 @@ function buildDfsSeedLayers(
 }
 
 /**
+ * Counts how many span-1 edges cut horizontally across an unrelated multi-rank compound container
+ * that spans both `r` and `r + 1`.
+ */
+function countCompoundCuts(
+  layers: readonly (readonly string[])[],
+  layered: ProperLayeredGraph,
+  meta: HierarchyMeta,
+): number {
+  if (meta.multiRankCompounds.size === 0) return 0;
+
+  let cuts = 0;
+  const rankCount = layers.length;
+  for (let r = 0; r < rankCount - 1; r++) {
+    const upper = layers[r];
+    const lower = layers[r + 1];
+    if (upper.length <= 1 || lower.length <= 1) continue;
+
+    // Collect multi-rank compounds active on both r and r + 1 with their contiguous index spans
+    const spanU = new Map<string, { lo: number; hi: number }>();
+    const spanL = new Map<string, { lo: number; hi: number }>();
+
+    for (let i = 0; i < upper.length; i++) {
+      const chain = meta.ancestorChain.get(upper[i]);
+      if (!chain) continue;
+      for (let c = 0; c < chain.length - 1; c++) {
+        const anc = chain[c];
+        if (!meta.multiRankCompounds.has(anc)) continue;
+        if ((meta.minRank.get(anc) ?? 0) <= r && (meta.maxRank.get(anc) ?? 0) >= r + 1) {
+          const s = spanU.get(anc);
+          if (!s) spanU.set(anc, { lo: i, hi: i });
+          else {
+            if (i < s.lo) s.lo = i;
+            if (i > s.hi) s.hi = i;
+          }
+        }
+      }
+    }
+    if (spanU.size === 0) continue;
+
+    for (let i = 0; i < lower.length; i++) {
+      const chain = meta.ancestorChain.get(lower[i]);
+      if (!chain) continue;
+      for (let c = 0; c < chain.length - 1; c++) {
+        const anc = chain[c];
+        if (!spanU.has(anc)) continue;
+        const s = spanL.get(anc);
+        if (!s) spanL.set(anc, { lo: i, hi: i });
+        else {
+          if (i < s.lo) s.lo = i;
+          if (i > s.hi) s.hi = i;
+        }
+      }
+    }
+
+    const activeCompounds: { id: string; uLo: number; uHi: number; lLo: number; lHi: number }[] = [];
+    for (const [id, su] of spanU.entries()) {
+      const sl = spanL.get(id);
+      if (sl) activeCompounds.push({ id, uLo: su.lo, uHi: su.hi, lLo: sl.lo, lHi: sl.hi });
+    }
+    if (activeCompounds.length === 0) continue;
+
+    const lowerPos = new Map<string, number>();
+    for (let i = 0; i < lower.length; i++) lowerPos.set(lower[i], i);
+
+    for (let i = 0; i < upper.length; i++) {
+      const u = upper[i];
+      const targets = layered.downAdj.get(u);
+      if (!targets || targets.length === 0) continue;
+      const uChain = meta.ancestorChain.get(u);
+
+      for (let k = 0; k < targets.length; k++) {
+        const v = targets[k];
+        const j = lowerPos.get(v);
+        if (j === undefined) continue;
+        const vChain = meta.ancestorChain.get(v);
+
+        for (let c = 0; c < activeCompounds.length; c++) {
+          const comp = activeCompounds[c];
+          if (uChain?.includes(comp.id) || vChain?.includes(comp.id)) continue;
+          if ((i < comp.uLo && j > comp.lHi) || (i > comp.uHi && j < comp.lLo)) {
+            cuts++;
+          }
+        }
+      }
+    }
+  }
+  return cuts;
+}
+
+/**
+ * Produces a hub-aware component-clustered seed ordering.
+ *
+ * When a graph has high-degree anchor hubs (e.g. a sink function called by multiple
+ * independent subsystems), removing edges incident to those hubs separates the graph
+ * into cohesive subgraphs so crossing minimization starts with related chains grouped
+ * together and singletons placed cleanly at the flanks instead of interleaving clusters.
+ */
+function buildComponentSeedLayers(
+  layered: ProperLayeredGraph,
+  fromBottom: boolean,
+  reverseComponents: boolean,
+): string[][] {
+  const rankCount = layered.rankCount;
+  const realNodes: string[] = [];
+  const realDeg = new Map<string, number>();
+
+  for (let r = 0; r < rankCount; r++) {
+    const layer = layered.layers[r];
+    for (let i = 0; i < layer.length; i++) {
+      const id = layer[i];
+      if (layered.dummyNodes.has(id)) continue;
+      realNodes.push(id);
+      const deg = (layered.upAdj.get(id)?.length ?? 0) + (layered.downAdj.get(id)?.length ?? 0);
+      realDeg.set(id, deg);
+    }
+  }
+
+  if (realNodes.length === 0) {
+    return Array.from({ length: rankCount }, () => []);
+  }
+
+  let totalDeg = 0;
+  let maxDeg = 0;
+  for (const d of realDeg.values()) {
+    totalDeg += d;
+    if (d > maxDeg) maxDeg = d;
+  }
+  const avgDeg = totalDeg / realNodes.length;
+  const hubThreshold = Math.max(5, Math.ceil(avgDeg * 2.5));
+
+  const hubs = new Set<string>();
+  for (const [id, deg] of realDeg.entries()) {
+    const inD = layered.upAdj.get(id)?.length ?? 0;
+    const outD = layered.downAdj.get(id)?.length ?? 0;
+    // Focus on high-degree pure sinks/sources or extreme star hubs
+    if (deg >= hubThreshold && (inD === 0 || outD === 0 || deg >= maxDeg)) {
+      hubs.add(id);
+    }
+  }
+
+  // Build undirected adjacency among non-hub real nodes (collapsing multi-rank chains)
+  const undir = new Map<string, string[]>();
+  const addUndir = (a: string, b: string) => {
+    let la = undir.get(a);
+    if (!la) {
+      la = [];
+      undir.set(a, la);
+    }
+    la.push(b);
+    let lb = undir.get(b);
+    if (!lb) {
+      lb = [];
+      undir.set(b, lb);
+    }
+    lb.push(a);
+  };
+
+  // Track which non-hub node owns each dummy chain
+  const dummyOwner = new Map<string, string>();
+
+  for (const chain of layered.edgeChains.values()) {
+    if (chain.length < 2) continue;
+    const src = chain[0];
+    const tgt = chain[chain.length - 1];
+    const srcHub = hubs.has(src);
+    const tgtHub = hubs.has(tgt);
+
+    if (!srcHub && !tgtHub) {
+      addUndir(src, tgt);
+    }
+    const owner = !srcHub ? src : !tgtHub ? tgt : null;
+    if (owner !== null && chain.length > 2) {
+      for (let k = 1; k < chain.length - 1; k++) {
+        dummyOwner.set(chain[k], owner);
+      }
+    }
+  }
+
+  // Also link siblings inside the same non-root compound so they stay in the same component
+  const byParent = new Map<string, string[]>();
+  for (let i = 0; i < realNodes.length; i++) {
+    const id = realNodes[i];
+    if (hubs.has(id)) continue;
+    const p = layered.nodeParent.get(id) ?? null;
+    if (p !== null && (layered.nodeParent.get(p) ?? null) !== null) {
+      let list = byParent.get(p);
+      if (!list) {
+        list = [];
+        byParent.set(p, list);
+      }
+      list.push(id);
+    }
+  }
+  for (const siblings of byParent.values()) {
+    for (let i = 1; i < siblings.length; i++) {
+      addUndir(siblings[0], siblings[i]);
+    }
+  }
+
+  // Extract weakly connected non-hub components
+  const visitedReal = new Set<string>();
+  const components: { nodes: string[]; minRank: number; minId: string }[] = [];
+  const sortedReals = [...realNodes].sort((a, b) => a.localeCompare(b));
+
+  for (let i = 0; i < sortedReals.length; i++) {
+    const start = sortedReals[i];
+    if (hubs.has(start) || visitedReal.has(start)) continue;
+    const comp: string[] = [];
+    const stack: string[] = [start];
+    visitedReal.add(start);
+    let minRank = Infinity;
+    let minId = start;
+
+    while (stack.length > 0) {
+      const u = stack.pop()!;
+      comp.push(u);
+      const r = layered.ranks.get(u) ?? 0;
+      if (r < minRank) minRank = r;
+      if (u.localeCompare(minId) < 0) minId = u;
+      const neigh = undir.get(u);
+      if (neigh) {
+        for (let k = 0; k < neigh.length; k++) {
+          const v = neigh[k];
+          if (!visitedReal.has(v)) {
+            visitedReal.add(v);
+            stack.push(v);
+          }
+        }
+      }
+    }
+    components.push({ nodes: comp, minRank, minId });
+  }
+
+  // Sort components: multi-node clusters grouped together (sorted by size desc, then minRank),
+  // singletons / tiny chains placed at the flanks so they do not bisect dense clusters.
+  components.sort((a, b) => {
+    const aSingle = a.nodes.length <= 2 ? 1 : 0;
+    const bSingle = b.nodes.length <= 2 ? 1 : 0;
+    if (aSingle !== bSingle) return aSingle - bSingle;
+    if (b.nodes.length !== a.nodes.length) return b.nodes.length - a.nodes.length;
+    if (a.minRank !== b.minRank) return a.minRank - b.minRank;
+    return a.minId.localeCompare(b.minId);
+  });
+  if (reverseComponents) {
+    components.reverse();
+  }
+
+  const seeded: string[][] = Array.from({ length: rankCount }, () => []);
+  const placed = new Set<string>();
+  const primaryAdj = fromBottom ? layered.upAdj : layered.downAdj;
+  const secondaryAdj = fromBottom ? layered.downAdj : layered.upAdj;
+
+  // Map each real node to the dummy nodes owned by its outgoing/incoming chains
+  const ownedDummiesByReal = new Map<string, string[]>();
+  for (const [dummyId, owner] of dummyOwner.entries()) {
+    let list = ownedDummiesByReal.get(owner);
+    if (!list) {
+      list = [];
+      ownedDummiesByReal.set(owner, list);
+    }
+    list.push(dummyId);
+  }
+  for (const list of ownedDummiesByReal.values()) {
+    list.sort((a, b) => a.localeCompare(b));
+  }
+
+  for (let ci = 0; ci < components.length; ci++) {
+    const compSet = new Set<string>(components[ci].nodes);
+    // Include all dummies owned by nodes in this component
+    for (let k = 0; k < components[ci].nodes.length; k++) {
+      const ds = ownedDummiesByReal.get(components[ci].nodes[k]);
+      if (ds) {
+        for (let d = 0; d < ds.length; d++) compSet.add(ds[d]);
+      }
+    }
+
+    const compNodesSorted = Array.from(compSet).sort((a, b) => {
+      const ra = layered.ranks.get(a) ?? 0;
+      const rb = layered.ranks.get(b) ?? 0;
+      if (ra !== rb) return fromBottom ? rb - ra : ra - rb;
+      return a.localeCompare(b);
+    });
+
+    const dfsComp = (startId: string) => {
+      const stack: string[] = [startId];
+      while (stack.length > 0) {
+        const u = stack.pop()!;
+        if (placed.has(u) || !compSet.has(u)) continue;
+        placed.add(u);
+        seeded[layered.ranks.get(u)!].push(u);
+
+        const pAdj = primaryAdj.get(u);
+        if (pAdj) {
+          for (let k = pAdj.length - 1; k >= 0; k--) {
+            const v = pAdj[k];
+            if (compSet.has(v) && !placed.has(v)) stack.push(v);
+          }
+        }
+        const sAdj = secondaryAdj.get(u);
+        if (sAdj) {
+          for (let k = sAdj.length - 1; k >= 0; k--) {
+            const v = sAdj[k];
+            if (compSet.has(v) && !placed.has(v)) stack.push(v);
+          }
+        }
+      }
+    };
+
+    for (let k = 0; k < compNodesSorted.length; k++) {
+      if (!placed.has(compNodesSorted[k])) {
+        dfsComp(compNodesSorted[k]);
+      }
+    }
+  }
+
+  // Append any remaining nodes (hubs and hub-to-hub dummies) deterministically
+  for (let r = 0; r < rankCount; r++) {
+    const layer = layered.layers[r];
+    for (let i = 0; i < layer.length; i++) {
+      const id = layer[i];
+      if (!placed.has(id)) {
+        placed.add(id);
+        seeded[r].push(id);
+      }
+    }
+  }
+
+  return seeded;
+}
+
+/**
+ * Uncrosses multi-rank dummy chains that are twisted across 2+ consecutive ranks
+ * (invisible to single-rank adjacent swaps) and repositions long-edge dummy lanes
+ * toward their endpoint alignment when doing so strictly reduces crossings or
+ * compound-box cuts (or reduces edge displacement without adding crossings).
+ */
+function optimizeDummyChains(
+  layers: string[][],
+  layered: ProperLayeredGraph,
+  meta: HierarchyMeta,
+): boolean {
+  const chains: { edgeId: string; src: string; tgt: string; dummies: string[] }[] = [];
+  for (const [edgeId, chain] of layered.edgeChains.entries()) {
+    if (chain.length < 3) continue;
+    const dummies: string[] = [];
+    for (let i = 1; i < chain.length - 1; i++) {
+      if (layered.dummyNodes.has(chain[i])) dummies.push(chain[i]);
+    }
+    if (dummies.length > 0) {
+      chains.push({ edgeId, src: chain[0], tgt: chain[chain.length - 1], dummies });
+    }
+  }
+  if (chains.length === 0 || chains.length > 80) return false;
+
+  // Deterministic order: longest chains first
+  chains.sort((a, b) => {
+    if (b.dummies.length !== a.dummies.length) return b.dummies.length - a.dummies.length;
+    return a.edgeId.localeCompare(b.edgeId);
+  });
+
+  const score = (ls: readonly (readonly string[])[]) => ({
+    crossings: countTotalCrossings(ls, layered.downAdj),
+    cuts: countCompoundCuts(ls, layered, meta),
+    disp: computeDisplacementCost(ls, layered.downAdj),
+  });
+
+  const isStrictlyBetter = (
+    next: { crossings: number; cuts: number; disp: number },
+    curr: { crossings: number; cuts: number; disp: number },
+  ) => {
+    const nextPrimary = next.crossings + next.cuts * 4;
+    const currPrimary = curr.crossings + curr.cuts * 4;
+    if (nextPrimary !== currPrimary) return nextPrimary < currPrimary;
+    if (next.cuts !== curr.cuts) return next.cuts < curr.cuts;
+    if (next.crossings !== curr.crossings) return next.crossings < curr.crossings;
+    return next.disp + 1e-9 < curr.disp;
+  };
+
+  let curScore = score(layers);
+  let improvedAny = false;
+
+  // Pass 1: Swap pairs of dummy chains that are adjacent on >= 2 consecutive shared ranks
+  for (let pass = 0; pass < 2; pass++) {
+    let improvedPass = false;
+    for (let a = 0; a < chains.length; a++) {
+      for (let b = a + 1; b < chains.length; b++) {
+        const ca = chains[a];
+        const cb = chains[b];
+        const rankToDummyB = new Map<number, string>();
+        for (let k = 0; k < cb.dummies.length; k++) {
+          rankToDummyB.set(layered.ranks.get(cb.dummies[k])!, cb.dummies[k]);
+        }
+
+        const sharedAdj: { r: number; idxA: number; idxB: number }[] = [];
+        for (let k = 0; k < ca.dummies.length; k++) {
+          const da = ca.dummies[k];
+          const r = layered.ranks.get(da)!;
+          const db = rankToDummyB.get(r);
+          if (!db) continue;
+          if ((layered.nodeParent.get(da) ?? null) !== (layered.nodeParent.get(db) ?? null)) continue;
+          const idxA = layers[r].indexOf(da);
+          const idxB = layers[r].indexOf(db);
+          if (idxA !== -1 && idxB !== -1 && Math.abs(idxA - idxB) === 1) {
+            sharedAdj.push({ r, idxA, idxB });
+          }
+        }
+        if (sharedAdj.length < 2) continue;
+
+        // Apply simultaneous swap across all adjacent shared ranks
+        for (let k = 0; k < sharedAdj.length; k++) {
+          const { r, idxA, idxB } = sharedAdj[k];
+          const tmp = layers[r][idxA];
+          layers[r][idxA] = layers[r][idxB];
+          layers[r][idxB] = tmp;
+        }
+        const nextScore = score(layers);
+        if (isStrictlyBetter(nextScore, curScore)) {
+          curScore = nextScore;
+          improvedAny = true;
+          improvedPass = true;
+        } else {
+          // Revert
+          for (let k = 0; k < sharedAdj.length; k++) {
+            const { r, idxA, idxB } = sharedAdj[k];
+            const tmp = layers[r][idxA];
+            layers[r][idxA] = layers[r][idxB];
+            layers[r][idxB] = tmp;
+          }
+        }
+      }
+    }
+    if (!improvedPass) break;
+  }
+
+  // Pass 2: Try aligning each dummy chain simultaneously to its source, target, or midpoint normalized position
+  // within each rank's valid compound-parent slice, accepting ONLY moves that strictly reduce crossings or
+  // compound-box cuts (avoiding distorted normalized-index jumps from sparse 1- or 2-node ranks).
+  const isStrictlyFewerCrossingsOrCuts = (
+    next: { crossings: number; cuts: number; disp: number },
+    curr: { crossings: number; cuts: number; disp: number },
+  ) => {
+    const nextPrimary = next.crossings + next.cuts * 4;
+    const currPrimary = curr.crossings + curr.cuts * 4;
+    if (nextPrimary !== currPrimary) return nextPrimary < currPrimary;
+    if (next.cuts !== curr.cuts) return next.cuts < curr.cuts;
+    return next.crossings < curr.crossings;
+  };
+
+  for (let c = 0; c < chains.length; c++) {
+    const { src, tgt, dummies } = chains[c];
+    const rSrc = layered.ranks.get(src);
+    const rTgt = layered.ranks.get(tgt);
+    if (rSrc === undefined || rTgt === undefined) continue;
+    const srcIdx = layers[rSrc].indexOf(src);
+    const tgtIdx = layers[rTgt].indexOf(tgt);
+    if (srcIdx === -1 || tgtIdx === -1) continue;
+
+    const srcNorm = (srcIdx + 0.5) / Math.max(1, layers[rSrc].length);
+    const tgtNorm = (tgtIdx + 0.5) / Math.max(1, layers[rTgt].length);
+    const candidateNorms = [srcNorm, tgtNorm, (srcNorm + tgtNorm) / 2];
+
+    for (let nIdx = 0; nIdx < candidateNorms.length; nIdx++) {
+      const targetNorm = candidateNorms[nIdx];
+      const saved: { r: number; prev: string[] }[] = [];
+      let changed = false;
+
+      for (let k = 0; k < dummies.length; k++) {
+        const d = dummies[k];
+        const r = layered.ranks.get(d)!;
+        const parent = layered.nodeParent.get(d) ?? null;
+        const layer = layers[r];
+        const curIdx = layer.indexOf(d);
+        if (curIdx === -1) continue;
+
+        // Find valid insertion indices inside `parent`'s contiguous span (never splitting a child compound)
+        const tree = buildLayerTree(layer, meta);
+        let targetContainer: LayerTreeNode | null = null;
+        const stack: LayerTreeNode[] = [tree];
+        while (stack.length > 0) {
+          const node = stack.pop()!;
+          if (parent === null && node === tree) {
+            targetContainer = node;
+            break;
+          }
+          if (node.id === parent) {
+            targetContainer = node;
+            break;
+          }
+          for (let i = 0; i < node.children.length; i++) stack.push(node.children[i]);
+        }
+        if (!targetContainer || targetContainer.children.length <= 1) continue;
+        const ch = targetContainer.children;
+        const curPosInParent = ch.findIndex((x) => x.id === d);
+        if (curPosInParent === -1) continue;
+
+        const desiredSlot = Math.max(
+          0,
+          Math.min(ch.length - 1, Math.round(targetNorm * (ch.length - 1))),
+        );
+        if (desiredSlot === curPosInParent) continue;
+
+        const [removed] = ch.splice(curPosInParent, 1);
+        ch.splice(desiredSlot, 0, removed);
+        const nextLayer = flattenLayerTree(tree);
+        saved.push({ r, prev: layer });
+        layers[r] = nextLayer;
+        changed = true;
+      }
+
+      if (!changed) continue;
+      const nextScore = score(layers);
+      if (isStrictlyFewerCrossingsOrCuts(nextScore, curScore)) {
+        curScore = nextScore;
+        improvedAny = true;
+        break;
+      } else {
+        for (let s = 0; s < saved.length; s++) {
+          layers[saved[s].r] = saved[s].prev;
+        }
+      }
+    }
+  }
+
+  return improvedAny;
+}
+
+/**
  * Stage 4: Hierarchical crossing minimization using alternating barycenter / median sweeps
  * and adjacent-sibling transposition, keeping the best result by Barth–Jünger–Mutzel crossing count.
  *
@@ -952,9 +1486,19 @@ export function minimizeCrossings(
   const maxSweeps = isLargeGraph ? 4 : 12;
   const transposePasses = isLargeGraph ? 0 : 6;
 
-  // Try deterministic DFS-grouped and ID-ordered seeds with both sweep directions and
-  // barycenter/median weighting, keeping the strictly best ordering.
-  type SeedMode = "sorted" | "reversed" | "dfs-bottom" | "dfs-bottom-rev" | "dfs-top" | "dfs-top-rev";
+  // Try deterministic component-clustered, DFS-grouped, and ID-ordered seeds with both sweep
+  // directions and barycenter/median weighting, keeping the strictly best ordering.
+  type SeedMode =
+    | "sorted"
+    | "reversed"
+    | "dfs-bottom"
+    | "dfs-bottom-rev"
+    | "dfs-top"
+    | "dfs-top-rev"
+    | "comp-bottom"
+    | "comp-bottom-rev"
+    | "comp-top"
+    | "comp-top-rev";
   const schedules: readonly { startBottomUp: boolean; useMedian: boolean; seed: SeedMode }[] = isLargeGraph
     ? [{ startBottomUp: true, useMedian: false, seed: "sorted" }]
     : [
@@ -966,16 +1510,25 @@ export function minimizeCrossings(
         { startBottomUp: false, useMedian: false, seed: "sorted" },
         { startBottomUp: true, useMedian: true, seed: "dfs-bottom" },
         { startBottomUp: true, useMedian: false, seed: "reversed" },
+        { startBottomUp: true, useMedian: false, seed: "comp-bottom" },
+        { startBottomUp: true, useMedian: false, seed: "comp-bottom-rev" },
+        { startBottomUp: false, useMedian: false, seed: "comp-top" },
+        { startBottomUp: false, useMedian: false, seed: "comp-top-rev" },
       ];
 
   let bestLayers = enforceInitialContiguity(layered.layers, meta, initialMultiRankOrder);
   let bestCrossings = countTotalCrossings(bestLayers, layered.downAdj);
+  let bestCompoundCuts = isLargeGraph ? 0 : countCompoundCuts(bestLayers, layered, meta);
   let bestDisplacement = isLargeGraph ? 0 : computeDisplacementCost(bestLayers, layered.downAdj);
   let bestMultiRankOrder = new Map(initialMultiRankOrder);
 
-  const isBetter = (crossings: number, displacement: number): boolean => {
-    if (crossings < bestCrossings) return true;
-    if (crossings === bestCrossings && !isLargeGraph && displacement + 1e-9 < bestDisplacement) {
+  const isBetter = (crossings: number, compoundCuts: number, displacement: number): boolean => {
+    const nextPrimary = crossings + compoundCuts * 4;
+    const bestPrimary = bestCrossings + bestCompoundCuts * 4;
+    if (nextPrimary !== bestPrimary) return nextPrimary < bestPrimary;
+    if (compoundCuts !== bestCompoundCuts) return compoundCuts < bestCompoundCuts;
+    if (crossings !== bestCrossings) return crossings < bestCrossings;
+    if (!isLargeGraph && displacement + 1e-9 < bestDisplacement) {
       return true;
     }
     return false;
@@ -985,7 +1538,15 @@ export function minimizeCrossings(
     const { startBottomUp, useMedian, seed } = schedules[sIdx];
     const multiRankOrder = new Map(initialMultiRankOrder);
     let seedLayers: readonly (readonly string[])[];
-    if (seed === "dfs-bottom") {
+    if (seed === "comp-bottom") {
+      seedLayers = buildComponentSeedLayers(layered, true, false);
+    } else if (seed === "comp-bottom-rev") {
+      seedLayers = buildComponentSeedLayers(layered, true, true);
+    } else if (seed === "comp-top") {
+      seedLayers = buildComponentSeedLayers(layered, false, false);
+    } else if (seed === "comp-top-rev") {
+      seedLayers = buildComponentSeedLayers(layered, false, true);
+    } else if (seed === "dfs-bottom") {
       seedLayers = buildDfsSeedLayers(layered, true, false);
     } else if (seed === "dfs-bottom-rev") {
       seedLayers = buildDfsSeedLayers(layered, true, true);
@@ -1045,11 +1606,13 @@ export function minimizeCrossings(
       }
 
       const crossings = countTotalCrossings(current, layered.downAdj);
+      const compoundCuts = isLargeGraph ? 0 : countCompoundCuts(current, layered, meta);
       const displacement = isLargeGraph ? 0 : computeDisplacementCost(current, layered.downAdj);
 
-      if (isBetter(crossings, displacement)) {
+      if (isBetter(crossings, compoundCuts, displacement)) {
         bestLayers = current.map((layer) => [...layer]);
         bestCrossings = crossings;
+        bestCompoundCuts = compoundCuts;
         bestDisplacement = displacement;
         bestMultiRankOrder = new Map(multiRankOrder);
         stagnantSweeps = 0;
@@ -1057,8 +1620,29 @@ export function minimizeCrossings(
         stagnantSweeps++;
       }
 
-      if (bestCrossings === 0 && stagnantSweeps >= 2) break;
+      if (bestCrossings === 0 && bestCompoundCuts === 0 && stagnantSweeps >= 2) break;
       if (stagnantSweeps >= 4) break;
+    }
+
+    // Post-sweep multi-rank dummy-chain optimization (once per schedule, bounded for large graphs)
+    if (
+      transposePasses > 0 &&
+      totalVertices <= 500 &&
+      (countTotalCrossings(current, layered.downAdj) > 0 ||
+        countCompoundCuts(current, layered, meta) > 0)
+    ) {
+      if (optimizeDummyChains(current, layered, meta)) {
+        const crossings = countTotalCrossings(current, layered.downAdj);
+        const compoundCuts = countCompoundCuts(current, layered, meta);
+        const displacement = computeDisplacementCost(current, layered.downAdj);
+        if (isBetter(crossings, compoundCuts, displacement)) {
+          bestLayers = current.map((layer) => [...layer]);
+          bestCrossings = crossings;
+          bestCompoundCuts = compoundCuts;
+          bestDisplacement = displacement;
+          bestMultiRankOrder = new Map(multiRankOrder);
+        }
+      }
     }
   }
 

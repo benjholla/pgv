@@ -146,19 +146,30 @@ function assignChannelTracks(segments: readonly ChannelSegment[]): ChannelAssign
   }
   const trackBySegment = new Map<ChannelSegment, number>();
 
-  // Build Vertical Constraint Graph: edge a -> b means track(a) < track(b) (a above b)
+  // Build Vertical Constraint Graph: edge a -> b means track(a) < track(b) (a above b).
+  // Track hard constraints (collinear vertical overlap where xTop(a) == xBot(b)) separately so
+  // greedy cycle breaking prefers breaking a crossing edge over merging two vertical lines.
   const out: number[][] = Array.from({ length: m }, () => []);
+  const outHard: number[][] = Array.from({ length: m }, () => []);
   const inDeg = new Int32Array(m);
+  const inDegHard = new Int32Array(m);
   const hasEdge = new Set<number>();
+  const hasHardEdge = new Set<number>();
   const eps = 0.5;
 
-  const addConstraint = (a: number, b: number) => {
+  const addConstraint = (a: number, b: number, isHard: boolean = false) => {
     if (a === b) return;
     const key = a * m + b;
-    if (hasEdge.has(key)) return;
-    hasEdge.add(key);
-    out[a].push(b);
-    inDeg[b]++;
+    if (!hasEdge.has(key)) {
+      hasEdge.add(key);
+      out[a].push(b);
+      inDeg[b]++;
+    }
+    if (isHard && !hasHardEdge.has(key)) {
+      hasHardEdge.add(key);
+      outHard[a].push(b);
+      inDegHard[b]++;
+    }
   };
 
   for (let i = 0; i < m; i++) {
@@ -169,39 +180,45 @@ function assignChannelTracks(segments: readonly ChannelSegment[]): ChannelAssign
 
       // Rule 1: a's top vertical drop at xTop(a) falls inside b's horizontal span -> a must sit ABOVE b
       if (a.xTop > b.minX + eps && a.xTop < b.maxX - eps) {
-        addConstraint(i, j);
+        addConstraint(i, j, false);
       } else if (Math.abs(a.xTop - b.xBot) <= eps && a.edgeId !== b.edgeId) {
-        // Vertical drop of a aligns horizontally with vertical rise of b -> a above b prevents vertical touch
-        addConstraint(i, j);
+        // Vertical drop of a aligns horizontally with vertical rise of b -> a above b prevents vertical overlap
+        addConstraint(i, j, true);
       }
 
       // Rule 2: b's bottom vertical rise at xBot(b) falls inside a's horizontal span -> a must sit ABOVE b
       if (b.xBot > a.minX + eps && b.xBot < a.maxX - eps) {
-        addConstraint(i, j);
+        addConstraint(i, j, false);
       }
     }
   }
 
-  // Deterministic topological ordering with greedy cycle breaking (only needed for non-planar crossings)
+  // Deterministic topological ordering with greedy cycle breaking (preferring never to break hard vertical-overlap constraints)
   const placed = new Uint8Array(m);
   const order: number[] = [];
   const spanLen = (idx: number) => horiz[idx].maxX - horiz[idx].minX;
 
   while (order.length < m) {
-    // Pick best ready node (inDeg === 0), or minimum inDeg if VCG has a crossing cycle
+    // Pick best ready node (inDeg === 0), or minimum (inDegHard, inDeg) if VCG has a crossing cycle
     let best = -1;
+    let bestHardDeg = Infinity;
     let bestInDeg = Infinity;
     for (let i = 0; i < m; i++) {
       if (placed[i]) continue;
+      const hd = inDegHard[i];
       const d = inDeg[i];
       if (
-        d < bestInDeg ||
+        best === -1 ||
+        (d === 0 && bestInDeg > 0) ||
+        (d > 0 && bestInDeg > 0 && hd < bestHardDeg) ||
+        (d > 0 && bestInDeg > 0 && hd === bestHardDeg && d < bestInDeg) ||
         (d === bestInDeg &&
-          best !== -1 &&
+          hd === bestHardDeg &&
           (spanLen(i) < spanLen(best) - 1e-6 ||
             (Math.abs(spanLen(i) - spanLen(best)) <= 1e-6 &&
               horiz[i].edgeId.localeCompare(horiz[best].edgeId) < 0)))
       ) {
+        bestHardDeg = hd;
         bestInDeg = d;
         best = i;
       }
@@ -213,6 +230,11 @@ function assignChannelTracks(segments: readonly ChannelSegment[]): ChannelAssign
     for (let k = 0; k < succs.length; k++) {
       const s = succs[k];
       if (!placed[s]) inDeg[s]--;
+    }
+    const hardSuccs = outHard[best];
+    for (let k = 0; k < hardSuccs.length; k++) {
+      const s = hardSuccs[k];
+      if (!placed[s]) inDegHard[s]--;
     }
   }
 

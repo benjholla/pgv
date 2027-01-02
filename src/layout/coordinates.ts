@@ -661,6 +661,159 @@ function enforceCompoundEnvelopeSeparation(
 }
 
 /**
+ * Straightens multi-rank dummy chains into vertical lanes without changing layer order
+ * or violating minimum node/dummy/compound-border separations.
+ */
+function straightenDummyChains(
+  layers: readonly (readonly string[])[],
+  posInLayer: ReadonlyMap<string, number>,
+  edgeChains: ReadonlyMap<string, readonly string[]>,
+  ranks: ReadonlyMap<string, number>,
+  dummyNodes: ReadonlySet<string>,
+  centerX: Map<string, number>,
+  widths: ReadonlyMap<string, number>,
+  nodeParent: ReadonlyMap<string, string | null>,
+  baseNodeGap: number,
+  compoundSiblingGap: number,
+): void {
+  const chains: { dummies: string[]; src: string; tgt: string }[] = [];
+  for (const chain of edgeChains.values()) {
+    if (chain.length < 3) continue;
+    const dummies: string[] = [];
+    for (let i = 1; i < chain.length - 1; i++) {
+      if (dummyNodes.has(chain[i]) && centerX.has(chain[i]) && ranks.has(chain[i])) {
+        dummies.push(chain[i]);
+      }
+    }
+    if (dummies.length > 0) {
+      chains.push({ dummies, src: chain[0], tgt: chain[chain.length - 1] });
+    }
+  }
+  if (chains.length === 0) return;
+
+  // Deterministic order: longer chains first, then by first dummy ID
+  chains.sort((a, b) => {
+    if (b.dummies.length !== a.dummies.length) return b.dummies.length - a.dummies.length;
+    return a.dummies[0].localeCompare(b.dummies[0]);
+  });
+
+  const getSlotBounds = (id: string): { lo: number; hi: number } => {
+    const r = ranks.get(id)!;
+    const idx = posInLayer.get(id)!;
+    const layer = layers[r];
+    let lo = -Infinity;
+    let hi = Infinity;
+    if (idx > 0) {
+      const left = layer[idx - 1];
+      lo =
+        centerX.get(left)! +
+        minCenterSeparation(left, id, widths, dummyNodes, nodeParent, baseNodeGap, compoundSiblingGap);
+    }
+    if (idx < layer.length - 1) {
+      const right = layer[idx + 1];
+      hi =
+        centerX.get(right)! -
+        minCenterSeparation(id, right, widths, dummyNodes, nodeParent, baseNodeGap, compoundSiblingGap);
+    }
+    return { lo, hi };
+  };
+
+  for (let pass = 0; pass < 3; pass++) {
+    for (let c = 0; c < chains.length; c++) {
+      const { dummies, src, tgt } = chains[c];
+      const srcX = centerX.get(src);
+      const tgtX = centerX.get(tgt);
+      const idealX =
+        srcX !== undefined && tgtX !== undefined
+          ? (srcX + tgtX) / 2
+          : srcX ?? tgtX ?? centerX.get(dummies[0])!;
+
+      // Compute the intersection of all dummy slots along this chain.
+      let corridorLo = -Infinity;
+      let corridorHi = Infinity;
+      for (let i = 0; i < dummies.length; i++) {
+        const { lo, hi } = getSlotBounds(dummies[i]);
+        if (lo > corridorLo) corridorLo = lo;
+        if (hi < corridorHi) corridorHi = hi;
+      }
+
+      if (corridorLo <= corridorHi) {
+        let target: number;
+        const srcFits = srcX !== undefined && srcX >= corridorLo - 1e-6 && srcX <= corridorHi + 1e-6;
+        const tgtFits = tgtX !== undefined && tgtX >= corridorLo - 1e-6 && tgtX <= corridorHi + 1e-6;
+        if (srcFits && tgtFits) {
+          let meanDummyX = 0;
+          for (let i = 0; i < dummies.length; i++) meanDummyX += centerX.get(dummies[i])!;
+          meanDummyX /= dummies.length;
+          target = Math.abs(srcX! - meanDummyX) <= Math.abs(tgtX! - meanDummyX) ? srcX! : tgtX!;
+        } else if (srcFits) {
+          target = srcX!;
+        } else if (tgtFits) {
+          target = tgtX!;
+        } else {
+          target = Math.max(corridorLo, Math.min(corridorHi, idealX));
+        }
+        if (Number.isFinite(target)) {
+          for (let i = 0; i < dummies.length; i++) {
+            centerX.set(dummies[i], target);
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Compacts excess horizontal whitespace between sibling real nodes inside the same
+ * non-root compound container without changing layer order or minimum separations.
+ */
+function compactCompoundChildren(
+  layers: readonly (readonly string[])[],
+  _posInLayer: ReadonlyMap<string, number>,
+  dummyNodes: ReadonlySet<string>,
+  nodeParent: ReadonlyMap<string, string | null>,
+  centerX: Map<string, number>,
+  widths: ReadonlyMap<string, number>,
+  baseNodeGap: number,
+  compoundSiblingGap: number,
+): void {
+  // Count how many distinct parents exist; skip compaction on the outermost root container.
+  const childCount = new Map<string, number>();
+  for (const [, p] of nodeParent.entries()) {
+    if (p !== null) childCount.set(p, (childCount.get(p) ?? 0) + 1);
+  }
+
+  for (let r = 0; r < layers.length; r++) {
+    const layer = layers[r];
+    for (let i = 1; i < layer.length; i++) {
+      const left = layer[i - 1];
+      const right = layer[i];
+      if (dummyNodes.has(left) || dummyNodes.has(right)) continue;
+      const pLeft = nodeParent.get(left) ?? null;
+      const pRight = nodeParent.get(right) ?? null;
+      if (pLeft === null || pLeft !== pRight) continue;
+      // Only tighten inside nested (non-root) compound containers
+      const grandParent = nodeParent.get(pLeft) ?? null;
+      if (grandParent === null && (childCount.get(pLeft) ?? 0) > 6) continue;
+
+      const minDist = minCenterSeparation(
+        left,
+        right,
+        widths,
+        dummyNodes,
+        nodeParent,
+        baseNodeGap,
+        compoundSiblingGap,
+      );
+      const currentDist = centerX.get(right)! - centerX.get(left)!;
+      if (currentDist > minDist + 1) {
+        centerX.set(right, centerX.get(left)! + minDist);
+      }
+    }
+  }
+}
+
+/**
  * Stage 5: Assigns 2D coordinates for all visible real nodes, dummy nodes, and expanded
  * compound containers using Brandes–Köpf horizontal alignment + compound padding/header
  * reservation + strict disjoint-ancestry non-overlap enforcement.
@@ -805,6 +958,30 @@ export function assignCoordinates(
       layered.dummyNodes,
       layered.nodeParent,
       crossing.multiRankSiblingOrder,
+      options.nodeSpacing,
+      compoundSiblingGap,
+    );
+
+    straightenDummyChains(
+      layers,
+      posInLayer,
+      layered.edgeChains,
+      layered.ranks,
+      layered.dummyNodes,
+      centerX,
+      widths,
+      layered.nodeParent,
+      options.nodeSpacing,
+      compoundSiblingGap,
+    );
+
+    compactCompoundChildren(
+      layers,
+      posInLayer,
+      layered.dummyNodes,
+      layered.nodeParent,
+      centerX,
+      widths,
       options.nodeSpacing,
       compoundSiblingGap,
     );
