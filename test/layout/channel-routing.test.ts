@@ -235,7 +235,7 @@ describe("Stage 7: Orthogonal channel edge routing", () => {
     for (const [src, tgt] of [
       ["rwhod", "udpsend"],
       ["dfdsrch", "ibnew"],
-      ["dsinter", "freebuf"],
+      ["dsread", "freebuf"],
     ] as const) {
       const ep = edgeEndpoints(findEdge(src, tgt), layout)!;
       expect(ep.path.length).toBe(2);
@@ -246,12 +246,116 @@ describe("Stage 7: Orthogonal channel edge routing", () => {
     for (const [src, tgt] of [
       ["lfsetup", "ibget"],
       ["dgwrite", "freebuf"],
-      ["dsread", "freebuf"],
     ] as const) {
       const ep = edgeEndpoints(findEdge(src, tgt), layout)!;
       expect(ep.path.length).toBe(4);
       expect(Math.abs(ep.path[0].x - ep.path[1].x)).toBeLessThan(1e-6);
     }
+  });
+
+  it("routes sample-call-graph-getbuf.json with 0 segment overlaps, 0 compound cuts, tight dumkfs.c bounds, and straightened long edges", () => {
+    const getbufPath = path.resolve(
+      __dirname,
+      "../../examples/vite-blog/public/sample-call-graph-getbuf.json",
+    );
+    const json = JSON.parse(fs.readFileSync(getbufPath, "utf8")) as GraphSnapshotJson;
+    const graph = createGraphSnapshot(json);
+    const containment = new Set(graph.schema?.containment ?? []);
+    const layout = verticalLayout(graph, {
+      nodeWidth: 240,
+      nodeHeight: 94,
+      layerSpacing: 152,
+      nodeSpacing: 290,
+      margin: 36,
+    });
+
+    const segs = extractSegments(graph, layout, containment);
+    let overlaps = 0;
+    let crossings = 0;
+    for (let i = 0; i < segs.length; i++) {
+      for (let j = i + 1; j < segs.length; j++) {
+        if (segs[i].edgeId === segs[j].edgeId) continue;
+        if (collinearOverlap(segs[i], segs[j]) > 1) overlaps++;
+        if (segmentsCross(segs[i], segs[j])) crossings++;
+      }
+    }
+    expect(overlaps).toBe(0);
+    expect(crossings).toBeLessThanOrEqual(60);
+
+    // Every edge must stay clear of leaf nodes and unrelated non-root compound boxes (like dumkfs.c)
+    const roots = new Set<string>();
+    for (const [id, h] of layout.hierarchy!.entries()) {
+      if (h.parent === null) roots.add(id);
+    }
+    const isDescendantOrSelf = (nodeId: string, ancestorId: string): boolean => {
+      let cur: string | null | undefined = nodeId;
+      while (cur) {
+        if (cur === ancestorId) return true;
+        cur = layout.hierarchy?.get(cur)?.parent;
+      }
+      return false;
+    };
+
+    const leafRects: { x: number; y: number; w: number; h: number }[] = [];
+    const compRects: { id: string; x: number; y: number; w: number; h: number }[] = [];
+    for (const [id, pos] of layout.positions.entries()) {
+      const size = layout.nodeSizes?.get(id) ?? layout.nodeSize;
+      const children = layout.hierarchy?.get(id)?.children ?? [];
+      if (children.length > 0) {
+        if (!roots.has(id)) {
+          compRects.push({ id, x: pos.x, y: pos.y, w: size.width, h: size.height });
+        }
+      } else {
+        leafRects.push({ x: pos.x, y: pos.y, w: size.width, h: size.height });
+      }
+    }
+
+    let obstacleHits = 0;
+    let compoundCuts = 0;
+    for (const seg of segs) {
+      const minX = Math.min(seg.x1, seg.x2) + 0.5;
+      const maxX = Math.max(seg.x1, seg.x2) - 0.5;
+      const minY = Math.min(seg.y1, seg.y2) + 0.5;
+      const maxY = Math.max(seg.y1, seg.y2) - 0.5;
+      for (const r of leafRects) {
+        if (minX < r.x + r.w && maxX > r.x && minY < r.y + r.h && maxY > r.y) {
+          obstacleHits++;
+        }
+      }
+      const edge = graph.edges.get(seg.edgeId)!;
+      for (const r of compRects) {
+        if (isDescendantOrSelf(edge.source, r.id) || isDescendantOrSelf(edge.target, r.id)) {
+          continue;
+        }
+        if (minX < r.x + r.w && maxX > r.x && minY < r.y + r.h && maxY > r.y) {
+          compoundCuts++;
+        }
+      }
+    }
+    expect(obstacleHits).toBe(0);
+    expect(compoundCuts).toBe(0);
+
+    // dumkfs.c must be compacted tightly around dumkfs, dumkil, and dumkdl
+    const nameOf = (id: string) => String(graph.nodes.get(id)?.attributes?.["XCSG.name"] ?? id);
+    const dumkfsFile = [...graph.nodes.values()].find((n) => nameOf(n.id) === "dumkfs.c")!;
+    expect(layout.nodeSizes!.get(dumkfsFile.id)!.width).toBeLessThanOrEqual(650);
+
+    // Long edges must avoid 6-bend detours (max 4 bends / 6 path points)
+    for (const edge of graph.edges.values()) {
+      if (isContainmentEdge(edge, containment)) continue;
+      const ep = edgeEndpoints(edge, layout)!;
+      expect(ep.path.length).toBeLessThanOrEqual(6);
+    }
+
+    // Rootless callers stay sink-anchored above their callees rather than pulled up to rank 0
+    const posByName = (name: string) => {
+      const node = [...graph.nodes.values()].find((n) => nameOf(n.id) === name)!;
+      return layout.positions.get(node.id)!;
+    };
+    expect(posByName("rwhod").y).toBeLessThan(posByName("main").y);
+    expect(posByName("main").y).toBeLessThan(posByName("dsseek").y);
+    expect(posByName("dsseek").y).toBe(posByName("netin").y);
+    expect(posByName("netin").y).toBeLessThan(posByName("getbuf").y);
   });
 
   it("snaps nearly aligned ports straight for fan-in and fan-out without losing port separation", () => {

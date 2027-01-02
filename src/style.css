@@ -81,12 +81,12 @@
   --pgv-node-attr-key-fg: #94a3b8;
   --pgv-node-attr-val-fg: #cbd5e1;
 
-  --pgv-edge-color: #64748b;
-  --pgv-edge-label-fg: #94a3b8;
+  --pgv-edge-color: #94a3b8;
+  --pgv-edge-label-fg: #cbd5e1;
   --pgv-edge-label-bg: #0f172a;
 
   --pgv-minimap-node-color: rgba(148, 163, 184, 0.6);
-  --pgv-minimap-edge-color: rgba(148, 163, 184, 0.4);
+  --pgv-minimap-edge-color: rgba(148, 163, 184, 0.65);
   --pgv-minimap-selected-color: #fbbf24; /* lighter yellow for dark mode */
 
   --pgv-selected-color: #3b82f6;
@@ -120,8 +120,8 @@
     --pgv-node-attr-key-fg: #94a3b8;
     --pgv-node-attr-val-fg: #cbd5e1;
 
-    --pgv-edge-color: #64748b;
-    --pgv-edge-label-fg: #94a3b8;
+    --pgv-edge-color: #94a3b8;
+    --pgv-edge-label-fg: #cbd5e1;
     --pgv-edge-label-bg: #0f172a;
 
     --pgv-selected-color: #3b82f6;

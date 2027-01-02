@@ -105,8 +105,8 @@ class GraphController {
 
 async function loadGraphs(): Promise<void> {
   const [graph1Res, graph2Res, schemaRes] = await Promise.all([
-    fetch("./sample-cfg.json"),
     fetch("./sample-call-graph.json"),
+    fetch("./sample-call-graph-getbuf.json"),
     fetch("./sample-schema.json"),
   ]);
 
