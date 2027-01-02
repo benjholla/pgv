@@ -1,0 +1,2600 @@
+{
+  "schemaVersion": 1,
+  "schema": {
+    "containment": [
+      "XCSG.Contains"
+    ],
+    "nodeTitleAttributes": [
+      "XCSG.name",
+      "label",
+      "name"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "11333",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dfdsrch.c]",
+        "XCSG.name": "dfdsrch.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dfdsrch.c,l:1-46,o:0+1206]"
+      }
+    },
+    {
+      "id": "11372",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dfdsrch.c#dfdsrch(struct dsblk*, char*, int)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/dfdsrch",
+        "bodySC": "[f:/Xinu/sys/dfdsrch.c,l:13-46,o:345+860]",
+        "XCSG.name": "dfdsrch",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dfdsrch.c,l:13,o:358+7]",
+        "typeId": "F(dfdsrch){P{S{struct fdes}}, [P{S{struct dsblk}}, P{S{char}}, S{signed int}]}"
+      }
+    },
+    {
+      "id": "11809",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dscntl.c]",
+        "XCSG.name": "dscntl.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dscntl.c,l:1-31,o:0+524]"
+      }
+    },
+    {
+      "id": "11811",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dscntl.c#dscntl(struct devsw*, signed int)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/dscntl",
+        "bodySC": "[f:/Xinu/sys/dscntl.c,l:12-31,o:297+226]",
+        "XCSG.name": "dscntl",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dscntl.c,l:12,o:297+6]",
+        "typeId": "F(dscntl){S{signed int}, [P{S{struct devsw}}, S{signed int}]}"
+      }
+    },
+    {
+      "id": "11973",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dsinter.c]",
+        "XCSG.name": "dsinter.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dsinter.c,l:1-43,o:0+907]"
+      }
+    },
+    {
+      "id": "11976",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dsinter.c#dsinter(struct dsblk*)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/dsinter",
+        "bodySC": "[f:/Xinu/sys/dsinter.c,l:11-43,o:312+594]",
+        "XCSG.name": "dsinter",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dsinter.c,l:11,o:320+7]",
+        "typeId": "F(dsinter){S{signed int}, [P{S{struct dsblk}}]}"
+      }
+    },
+    {
+      "id": "12311",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dgread.c]",
+        "XCSG.name": "dgread.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dgread.c,l:1-67,o:0+1600]"
+      }
+    },
+    {
+      "id": "12314",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dgread.c#dgread(struct devsw*, struct xgram*, int)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/dgread",
+        "bodySC": "[f:/Xinu/sys/dgread.c,l:12-67,o:329+1270]",
+        "XCSG.name": "dgread",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dgread.c,l:12,o:329+6]",
+        "typeId": "F(dgread){S{signed int}, [P{S{struct devsw}}, P{S{struct xgram}}, S{signed int}]}"
+      }
+    },
+    {
+      "id": "12938",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dskqopt.c]",
+        "XCSG.name": "dskqopt.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dskqopt.c,l:1-69,o:0+1597]"
+      }
+    },
+    {
+      "id": "12950",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dskqopt.c#dskqopt(struct dreq*, struct dreq*, struct dreq*)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/dskqopt",
+        "bodySC": "[f:/Xinu/sys/dskqopt.c,l:11-69,o:310+1286]",
+        "XCSG.name": "dskqopt",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dskqopt.c,l:11,o:310+7]",
+        "typeId": "F(dskqopt){S{signed int}, [P{S{struct dreq}}, P{S{struct dreq}}, P{S{struct dreq}}]}"
+      }
+    },
+    {
+      "id": "13427",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dskenq.c]",
+        "XCSG.name": "dskenq.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dskenq.c,l:1-39,o:0+969]"
+      }
+    },
+    {
+      "id": "13441",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dskenq.c#dskenq(struct dreq*, struct dsblk*)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/dskenq",
+        "bodySC": "[f:/Xinu/sys/dskenq.c,l:11-39,o:306+662]",
+        "XCSG.name": "dskenq",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dskenq.c,l:11,o:306+6]",
+        "typeId": "F(dskenq){S{signed int}, [P{S{struct dreq}}, P{S{struct dsblk}}]}"
+      }
+    },
+    {
+      "id": "13686",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dsopen.c]",
+        "XCSG.name": "dsopen.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dsopen.c,l:1-56,o:0+1356]"
+      }
+    },
+    {
+      "id": "13688",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dsopen.c#dsopen(struct devsw*, char*, char*)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/dsopen",
+        "bodySC": "[f:/Xinu/sys/dsopen.c,l:14-55,o:347+1001]",
+        "XCSG.name": "dsopen",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dsopen.c,l:14,o:347+6]",
+        "typeId": "F(dsopen){S{signed int}, [P{S{struct devsw}}, P{S{char}}, P{S{char}}]}"
+      }
+    },
+    {
+      "id": "14258",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dgwrite.c]",
+        "XCSG.name": "dgwrite.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dgwrite.c,l:1-45,o:0+1159]"
+      }
+    },
+    {
+      "id": "14260",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dgwrite.c#dgwrite(struct devsw*, struct xgram*, int)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/dgwrite",
+        "bodySC": "[f:/Xinu/sys/dgwrite.c,l:11-45,o:313+845]",
+        "XCSG.name": "dgwrite",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dgwrite.c,l:11,o:313+7]",
+        "typeId": "F(dgwrite){S{signed int}, [P{S{struct devsw}}, P{S{struct xgram}}, S{signed int}]}"
+      }
+    },
+    {
+      "id": "15368",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/lfsetup.c]",
+        "XCSG.name": "lfsetup.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/lfsetup.c,l:1-50,o:0+1439]"
+      }
+    },
+    {
+      "id": "16090",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/ethinter.c]",
+        "XCSG.name": "ethinter.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/ethinter.c,l:1-60,o:0+1513]"
+      }
+    },
+    {
+      "id": "16093",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/ethinter.c#ethinter(struct etblk*)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/ethinter",
+        "bodySC": "[f:/Xinu/sys/ethinter.c,l:12-60,o:316+1196]",
+        "XCSG.name": "ethinter",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/ethinter.c,l:12,o:324+8]",
+        "typeId": "F(ethinter){S{signed int}, [P{S{struct etblk}}]}"
+      }
+    },
+    {
+      "id": "16469",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dsksync.c]",
+        "XCSG.name": "dsksync.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dsksync.c,l:1-37,o:0+858]"
+      }
+    },
+    {
+      "id": "16488",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dsksync.c#dsksync(struct devsw*)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/dsksync",
+        "bodySC": "[f:/Xinu/sys/dsksync.c,l:12-37,o:329+528]",
+        "XCSG.name": "dsksync",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dsksync.c,l:12,o:329+7]",
+        "typeId": "F(dsksync){S{signed int}, [P{S{struct devsw}}]}"
+      }
+    },
+    {
+      "id": "17721",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dsseek.c]",
+        "XCSG.name": "dsseek.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dsseek.c,l:1-31,o:0+682]"
+      }
+    },
+    {
+      "id": "17724",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dsseek.c#dsseek(struct devsw*, DBADDR)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/dsseek",
+        "bodySC": "[f:/Xinu/sys/dsseek.c,l:12-31,o:310+371]",
+        "XCSG.name": "dsseek",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dsseek.c,l:12,o:310+6]",
+        "typeId": "F(dsseek){S{signed int}, [P{S{struct devsw}}, Td{DBADDR:S{unsigned int}}]}"
+      }
+    },
+    {
+      "id": "17825",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dswrite.c]",
+        "XCSG.name": "dswrite.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dswrite.c,l:1-31,o:0+649]"
+      }
+    },
+    {
+      "id": "17828",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dswrite.c#dswrite(struct devsw*, char*, DBADDR)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/dswrite",
+        "bodySC": "[f:/Xinu/sys/dswrite.c,l:12-29,o:322+324]",
+        "XCSG.name": "dswrite",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dswrite.c,l:12,o:322+7]",
+        "typeId": "F(dswrite){S{signed int}, [P{S{struct devsw}}, P{S{char}}, Td{DBADDR:S{unsigned int}}]}"
+      }
+    },
+    {
+      "id": "17922",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dsread.c]",
+        "XCSG.name": "dsread.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dsread.c,l:1-34,o:0+724]"
+      }
+    },
+    {
+      "id": "17926",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/dsread.c#dsread(struct devsw*, char*, DBADDR)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/dsread",
+        "bodySC": "[f:/Xinu/sys/dsread.c,l:12-34,o:302+421]",
+        "XCSG.name": "dsread",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/dsread.c,l:12,o:302+6]",
+        "typeId": "F(dsread){S{signed int}, [P{S{struct devsw}}, P{S{char}}, Td{DBADDR:S{unsigned int}}]}"
+      }
+    },
+    {
+      "id": "18372",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/udpsend.c]",
+        "XCSG.name": "udpsend.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/udpsend.c,l:1-33,o:0+910]"
+      }
+    },
+    {
+      "id": "19367",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/freebuf.c]",
+        "XCSG.name": "freebuf.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/freebuf.c,l:1-31,o:0+672]"
+      }
+    },
+    {
+      "id": "19381",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/freebuf.c#freebuf(int*)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/freebuf",
+        "bodySC": "[f:/Xinu/sys/freebuf.c,l:12-31,o:331+340]",
+        "XCSG.name": "freebuf",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/freebuf.c,l:12,o:339+7]",
+        "typeId": "F(freebuf){S{signed int}, [P{S{signed int}}]}"
+      }
+    },
+    {
+      "id": "19651",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/lfseek.c#lfseek(struct devsw*, long)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/lfseek",
+        "bodySC": "[f:/Xinu/sys/lfseek.c,l:13-34,o:327+423]",
+        "XCSG.name": "lfseek",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/lfseek.c,l:13,o:327+6]",
+        "typeId": "F(lfseek){S{signed int}, [P{S{struct devsw}}, S{signed long int}]}"
+      }
+    },
+    {
+      "id": "20174",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/ibget.c]",
+        "XCSG.name": "ibget.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/ibget.c,l:1-29,o:0+624]"
+      }
+    },
+    {
+      "id": "20184",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/ibget.c#ibget(int, IBADDR, struct iblk*)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/ibget",
+        "bodySC": "[f:/Xinu/sys/ibget.c,l:13-29,o:326+297]",
+        "XCSG.name": "ibget",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/ibget.c,l:13,o:326+5]",
+        "typeId": "F(ibget){S{signed int}, [S{signed int}, Td{IBADDR:S{signed int}}, P{S{struct iblk}}]}"
+      }
+    },
+    {
+      "id": "20552",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/iblfree.c]",
+        "XCSG.name": "iblfree.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/iblfree.c,l:1-47,o:0+1145]"
+      }
+    },
+    {
+      "id": "20562",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/iblfree.c#iblfree(int, IBADDR)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/iblfree",
+        "bodySC": "[f:/Xinu/sys/iblfree.c,l:14-47,o:360+784]",
+        "XCSG.name": "iblfree",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/iblfree.c,l:14,o:360+7]",
+        "typeId": "F(iblfree){S{signed int}, [S{signed int}, Td{IBADDR:S{signed int}}]}"
+      }
+    },
+    {
+      "id": "20777",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/icmp_in.c]",
+        "XCSG.name": "icmp_in.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/icmp_in.c,l:1-39,o:0+942]"
+      }
+    },
+    {
+      "id": "20788",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/icmp_in.c#icmp_in(struct epacket*, int, int)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/icmp_in",
+        "bodySC": "[f:/Xinu/sys/icmp_in.c,l:11-39,o:303+638]",
+        "XCSG.name": "icmp_in",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/icmp_in.c,l:11,o:303+7]",
+        "typeId": "F(icmp_in){S{signed int}, [P{S{struct epacket}}, S{signed int}, S{signed int}]}"
+      }
+    },
+    {
+      "id": "21717",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/ibnew.c]",
+        "XCSG.name": "ibnew.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/ibnew.c,l:1-36,o:0+811]"
+      }
+    },
+    {
+      "id": "21729",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/ibnew.c#ibnew(int, Bool)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/ibnew",
+        "bodySC": "[f:/Xinu/sys/ibnew.c,l:14-36,o:346+464]",
+        "XCSG.name": "ibnew",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/ibnew.c,l:14,o:346+5]",
+        "typeId": "F(ibnew){S{signed int}, [S{signed int}, Td{Bool:S{char}}]}"
+      }
+    },
+    {
+      "id": "21962",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/ip_in.c]",
+        "XCSG.name": "ip_in.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/ip_in.c,l:1-63,o:0+1325]"
+      }
+    },
+    {
+      "id": "21978",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/ip_in.c#ip_in(struct epacket*, int, int)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/ip_in",
+        "bodySC": "[f:/Xinu/sys/ip_in.c,l:12-63,o:313+1011]",
+        "XCSG.name": "ip_in",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/ip_in.c,l:12,o:313+5]",
+        "typeId": "F(ip_in){S{signed int}, [P{S{struct epacket}}, S{signed int}, S{signed int}]}"
+      }
+    },
+    {
+      "id": "22408",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/ipsend.c]",
+        "XCSG.name": "ipsend.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/ipsend.c,l:1-32,o:0+908]"
+      }
+    },
+    {
+      "id": "22422",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/ipsend.c#ipsend(IPaddr, struct epacket*, int)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/ipsend",
+        "bodySC": "[f:/Xinu/sys/ipsend.c,l:11-31,o:311+580]",
+        "XCSG.name": "ipsend",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/ipsend.c,l:11,o:311+6]",
+        "typeId": "F(ipsend){S{signed int}, [Td{IPaddr:A{S{char}}}, P{S{struct epacket}}, S{signed int}]}"
+      }
+    },
+    {
+      "id": "22577",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/lfgetc.c]",
+        "XCSG.name": "lfgetc.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/lfgetc.c,l:1-40,o:0+880]"
+      }
+    },
+    {
+      "id": "22579",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/lfgetc.c#lfgetc(struct devsw*)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/lfgetc",
+        "bodySC": "[f:/Xinu/sys/lfgetc.c,l:14-40,o:351+528]",
+        "XCSG.name": "lfgetc",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/lfgetc.c,l:14,o:351+6]",
+        "typeId": "F(lfgetc){S{signed int}, [P{S{struct devsw}}]}"
+      }
+    },
+    {
+      "id": "22726",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/udpsend.c#udpsend(IPaddr, short, short, struct epacket*, int)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/udpsend",
+        "bodySC": "[f:/Xinu/sys/udpsend.c,l:11-33,o:311+598]",
+        "XCSG.name": "udpsend",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/udpsend.c,l:11,o:311+7]",
+        "typeId": "F(udpsend){S{signed int}, [Td{IPaddr:A{S{char}}}, S{signed short int}, S{signed short int}, P{S{struct epacket}}, S{signed int}]}"
+      }
+    },
+    {
+      "id": "23050",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/lfread.c]",
+        "XCSG.name": "lfread.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/lfread.c,l:1-34,o:0+727]"
+      }
+    },
+    {
+      "id": "23052",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/lfread.c#lfread(struct devsw*, char*, int)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/lfread",
+        "bodySC": "[f:/Xinu/sys/lfread.c,l:13-34,o:328+398]",
+        "XCSG.name": "lfread",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/lfread.c,l:13,o:328+6]",
+        "typeId": "F(lfread){S{signed int}, [P{S{struct devsw}}, P{S{char}}, S{signed int}]}"
+      }
+    },
+    {
+      "id": "23085",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.Project"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu]",
+        "XCSG.name": "Xinu"
+      }
+    },
+    {
+      "id": "23323",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/lfseek.c]",
+        "XCSG.name": "lfseek.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/lfseek.c,l:1-34,o:0+751]"
+      }
+    },
+    {
+      "id": "23473",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/lfsetup.c#lfsetup(int, struct flblk*)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/lfsetup",
+        "bodySC": "[f:/Xinu/sys/lfsetup.c,l:13-50,o:342+1096]",
+        "XCSG.name": "lfsetup",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/lfsetup.c,l:13,o:342+7]",
+        "typeId": "F(lfsetup){S{signed int}, [S{signed int}, P{S{struct flblk}}]}"
+      }
+    },
+    {
+      "id": "27534",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/lfwrite.c]",
+        "XCSG.name": "lfwrite.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/lfwrite.c,l:1-23,o:0+503]"
+      }
+    },
+    {
+      "id": "27538",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/lfwrite.c#lfwrite(struct devsw*, char*, int)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/lfwrite",
+        "bodySC": "[f:/Xinu/sys/lfwrite.c,l:10-23,o:280+222]",
+        "XCSG.name": "lfwrite",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/lfwrite.c,l:10,o:280+7]",
+        "typeId": "F(lfwrite){S{signed int}, [P{S{struct devsw}}, P{S{char}}, S{signed int}]}"
+      }
+    },
+    {
+      "id": "27626",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/netin.c]",
+        "XCSG.name": "netin.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/netin.c,l:1-52,o:0+1121]"
+      }
+    },
+    {
+      "id": "27642",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/netin.c#netin(int)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/netin",
+        "bodySC": "[f:/Xinu/sys/netin.c,l:12-52,o:318+802]",
+        "XCSG.name": "netin",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/netin.c,l:12,o:326+5]",
+        "typeId": "F(netin){S{signed int}, [S{signed int}]}"
+      }
+    },
+    {
+      "id": "28490",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/lfputc.c]",
+        "XCSG.name": "lfputc.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/lfputc.c,l:1-39,o:0+891]"
+      }
+    },
+    {
+      "id": "28493",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/lfputc.c#lfputc(struct devsw*, char)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/lfputc",
+        "bodySC": "[f:/Xinu/sys/lfputc.c,l:14-39,o:350+540]",
+        "XCSG.name": "lfputc",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/lfputc.c,l:14,o:350+6]",
+        "typeId": "F(lfputc){S{signed int}, [P{S{struct devsw}}, S{char}]}"
+      }
+    },
+    {
+      "id": "4039",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/netout.c#netout(int, int)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/netout",
+        "bodySC": "[f:/Xinu/sys/netout.c,l:12-34,o:374+442]",
+        "XCSG.name": "netout",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/netout.c,l:12,o:382+6]",
+        "typeId": "F(netout){S{signed int}, [S{signed int}, S{signed int}]}"
+      }
+    },
+    {
+      "id": "4506",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/arp_in.c]",
+        "XCSG.name": "arp_in.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/arp_in.c,l:1-65,o:0+1681]"
+      }
+    },
+    {
+      "id": "4529",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/arp_in.c#arp_in(struct epacket*, int)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/arp_in",
+        "bodySC": "[f:/Xinu/sys/arp_in.c,l:12-65,o:322+1358]",
+        "XCSG.name": "arp_in",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/arp_in.c,l:12,o:322+6]",
+        "typeId": "F(arp_in){S{signed int}, [P{S{struct epacket}}, S{signed int}]}"
+      }
+    },
+    {
+      "id": "7484",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/rarp_in.c]",
+        "XCSG.name": "rarp_in.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/rarp_in.c,l:1-42,o:0+970]"
+      }
+    },
+    {
+      "id": "7536",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/rarp_in.c#rarp_in(struct epacket*, int)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/rarp_in",
+        "bodySC": "[f:/Xinu/sys/rarp_in.c,l:12-42,o:326+643]",
+        "XCSG.name": "rarp_in",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/rarp_in.c,l:12,o:326+7]",
+        "typeId": "F(rarp_in){S{signed int}, [P{S{struct epacket}}, S{signed int}]}"
+      }
+    },
+    {
+      "id": "7755",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/route.c]",
+        "XCSG.name": "route.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/route.c,l:1-52,o:0+1417]"
+      }
+    },
+    {
+      "id": "7771",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/route.c#route(IPaddr, struct epacket*, int)]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/route",
+        "bodySC": "[f:/Xinu/sys/route.c,l:11-52,o:290+1126]",
+        "XCSG.name": "route",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/route.c,l:11,o:290+5]",
+        "typeId": "F(route){S{signed int}, [Td{IPaddr:A{S{char}}}, P{S{struct epacket}}, S{signed int}]}"
+      }
+    },
+    {
+      "id": "8017",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/netout.c]",
+        "XCSG.name": "netout.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/netout.c,l:1-34,o:0+817]"
+      }
+    },
+    {
+      "id": "8077",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node",
+        "XCSG.C.TranslationUnit"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/rwhod.c]",
+        "XCSG.name": "rwhod.c",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/rwhod.c,l:1-77,o:0+1978]"
+      }
+    },
+    {
+      "id": "8093",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.C.Provisional.externalLinkage",
+        "XCSG.Function",
+        "XCSG.ModelElement",
+        "##index",
+        "XCSG.Node"
+      ],
+      "attributes": {
+        "XCSG.id": "[C_PROJECT: Xinu/Xinu/sys/rwhod.c#rwhod()]",
+        "##C_GlobalDefinition_Id": "C/XCSG.Function/rwhod",
+        "bodySC": "[f:/Xinu/sys/rwhod.c,l:13-77,o:348+1629]",
+        "XCSG.name": "rwhod",
+        "XCSG.sourceCorrespondence": "[f:/Xinu/sys/rwhod.c,l:13,o:356+5]",
+        "typeId": "F(rwhod){S{signed int}, VOID}"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "17523",
+      "source": "23085",
+      "target": "11333",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "17583",
+      "source": "11333",
+      "target": "11372",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "18271",
+      "source": "23085",
+      "target": "11809",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "18283",
+      "source": "11809",
+      "target": "11811",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "18516",
+      "source": "23085",
+      "target": "11973",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "18526",
+      "source": "11973",
+      "target": "11976",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "19008",
+      "source": "23085",
+      "target": "12311",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "19035",
+      "source": "12311",
+      "target": "12314",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "20045",
+      "source": "23085",
+      "target": "12938",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "20075",
+      "source": "12938",
+      "target": "12950",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "20868",
+      "source": "23085",
+      "target": "13427",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "20896",
+      "source": "13427",
+      "target": "13441",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "21283",
+      "source": "23085",
+      "target": "13686",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "21310",
+      "source": "13686",
+      "target": "13688",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "22239",
+      "source": "23085",
+      "target": "14258",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "22261",
+      "source": "14258",
+      "target": "14260",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "25147",
+      "source": "23085",
+      "target": "16090",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "25161",
+      "source": "16090",
+      "target": "16093",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "25784",
+      "source": "23085",
+      "target": "16469",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "25818",
+      "source": "16469",
+      "target": "16488",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "27808",
+      "source": "23085",
+      "target": "17721",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "27820",
+      "source": "17721",
+      "target": "17724",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "27969",
+      "source": "23085",
+      "target": "17825",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "27983",
+      "source": "17825",
+      "target": "17828",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "28122",
+      "source": "23085",
+      "target": "17922",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "28138",
+      "source": "17922",
+      "target": "17926",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "30954",
+      "source": "23085",
+      "target": "19367",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "30982",
+      "source": "19367",
+      "target": "19381",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "32752",
+      "source": "23085",
+      "target": "20174",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "32784",
+      "source": "20174",
+      "target": "20184",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "33582",
+      "source": "23085",
+      "target": "20552",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "33618",
+      "source": "20552",
+      "target": "20562",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "34131",
+      "source": "23085",
+      "target": "20777",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "34166",
+      "source": "20777",
+      "target": "20788",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "36324",
+      "source": "23085",
+      "target": "21717",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "36358",
+      "source": "21717",
+      "target": "21729",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "36889",
+      "source": "23085",
+      "target": "21962",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "36939",
+      "source": "21962",
+      "target": "21978",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "37916",
+      "source": "23085",
+      "target": "22408",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "37946",
+      "source": "22408",
+      "target": "22422",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "38297",
+      "source": "23085",
+      "target": "22577",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "38309",
+      "source": "22577",
+      "target": "22579",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "39398",
+      "source": "23085",
+      "target": "23050",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "39412",
+      "source": "23050",
+      "target": "23052",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "39757",
+      "source": "23085",
+      "target": "23323",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "39771",
+      "source": "23323",
+      "target": "19651",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "39963",
+      "source": "23085",
+      "target": "15368",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "39993",
+      "source": "15368",
+      "target": "23473",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "46317",
+      "source": "23085",
+      "target": "27534",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "46329",
+      "source": "27534",
+      "target": "27538",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "46466",
+      "source": "23085",
+      "target": "27626",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "46494",
+      "source": "27626",
+      "target": "27642",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "47818",
+      "source": "23085",
+      "target": "28490",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "47830",
+      "source": "28490",
+      "target": "28493",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "53640",
+      "source": "23085",
+      "target": "7484",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "53684",
+      "source": "7484",
+      "target": "7536",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "54062",
+      "source": "23085",
+      "target": "8017",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "54092",
+      "source": "8017",
+      "target": "4039",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "59757",
+      "source": "23085",
+      "target": "7755",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "59795",
+      "source": "7755",
+      "target": "7771",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "60288",
+      "source": "23085",
+      "target": "8077",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "60334",
+      "source": "8077",
+      "target": "8093",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "6654",
+      "source": "23085",
+      "target": "4506",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "6703",
+      "source": "4506",
+      "target": "4529",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "76855",
+      "source": "23085",
+      "target": "18372",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "76891",
+      "source": "18372",
+      "target": "22726",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index",
+        "XCSG.Contains"
+      ],
+      "attributes": {}
+    },
+    {
+      "id": "78233",
+      "source": "21978",
+      "target": "19381",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/ip_in.c,l:41,o:1003+7], [f:/Xinu/sys/ip_in.c,l:61,o:1293+7]]"
+      }
+    },
+    {
+      "id": "78252",
+      "source": "11811",
+      "target": "16488",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/dscntl.c,l:22,o:423+7]]"
+      }
+    },
+    {
+      "id": "78260",
+      "source": "23473",
+      "target": "20184",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/lfsetup.c,l:26,o:611+5], [f:/Xinu/sys/lfsetup.c,l:37,o:996+5]]"
+      }
+    },
+    {
+      "id": "78265",
+      "source": "23473",
+      "target": "21729",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/lfsetup.c,l:30,o:757+5]]"
+      }
+    },
+    {
+      "id": "78272",
+      "source": "20562",
+      "target": "20184",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/iblfree.c,l:28,o:570+5], [f:/Xinu/sys/iblfree.c,l:34,o:778+5]]"
+      }
+    },
+    {
+      "id": "78275",
+      "source": "16488",
+      "target": "19381",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/dsksync.c,l:35,o:825+7]]"
+      }
+    },
+    {
+      "id": "78293",
+      "source": "11372",
+      "target": "21729",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/dfdsrch.c,l:38,o:964+5]]"
+      }
+    },
+    {
+      "id": "78298",
+      "source": "13688",
+      "target": "11372",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/dsopen.c,l:31,o:678+7]]"
+      }
+    },
+    {
+      "id": "78304",
+      "source": "12314",
+      "target": "19381",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/dgread.c,l:51,o:1219+7], [f:/Xinu/sys/dgread.c,l:64,o:1549+7]]"
+      }
+    },
+    {
+      "id": "78307",
+      "source": "13688",
+      "target": "20184",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/dsopen.c,l:42,o:972+5]]"
+      }
+    },
+    {
+      "id": "78348",
+      "source": "17926",
+      "target": "13441",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/dsread.c,l:27,o:586+6]]"
+      }
+    },
+    {
+      "id": "78354",
+      "source": "17926",
+      "target": "19381",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/dsread.c,l:31,o:677+7]]"
+      }
+    },
+    {
+      "id": "78358",
+      "source": "21729",
+      "target": "20184",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/ibnew.c,l:28,o:601+5]]"
+      }
+    },
+    {
+      "id": "78386",
+      "source": "16093",
+      "target": "19381",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/ethinter.c,l:43,o:1090+7], [f:/Xinu/sys/ethinter.c,l:55,o:1447+7]]"
+      }
+    },
+    {
+      "id": "78410",
+      "source": "23052",
+      "target": "22579",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/lfread.c,l:24,o:513+6]]"
+      }
+    },
+    {
+      "id": "78451",
+      "source": "22422",
+      "target": "7771",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/ipsend.c,l:30,o:844+5]]"
+      }
+    },
+    {
+      "id": "78465",
+      "source": "14260",
+      "target": "19381",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/dgwrite.c,l:39,o:1010+7]]"
+      }
+    },
+    {
+      "id": "78467",
+      "source": "14260",
+      "target": "22726",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/dgwrite.c,l:44,o:1100+7]]"
+      }
+    },
+    {
+      "id": "78475",
+      "source": "11976",
+      "target": "19381",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/dsinter.c,l:37,o:810+7], [f:/Xinu/sys/dsinter.c,l:40,o:873+7]]"
+      }
+    },
+    {
+      "id": "78484",
+      "source": "20184",
+      "target": "19381",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/ibget.c,l:28,o:607+7]]"
+      }
+    },
+    {
+      "id": "78504",
+      "source": "7536",
+      "target": "19381",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/rarp_in.c,l:40,o:937+7]]"
+      }
+    },
+    {
+      "id": "78505",
+      "source": "12950",
+      "target": "19381",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/dskqopt.c,l:25,o:673+7], [f:/Xinu/sys/dskqopt.c,l:32,o:814+7], [f:/Xinu/sys/dskqopt.c,l:39,o:959+7], [f:/Xinu/sys/dskqopt.c,l:40,o:981+7]]"
+      }
+    },
+    {
+      "id": "78572",
+      "source": "13441",
+      "target": "12950",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/dskenq.c,l:27,o:689+7]]"
+      }
+    },
+    {
+      "id": "78574",
+      "source": "27538",
+      "target": "28493",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/lfwrite.c,l:20,o:431+6]]"
+      }
+    },
+    {
+      "id": "78593",
+      "source": "20788",
+      "target": "19381",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/icmp_in.c,l:23,o:564+7], [f:/Xinu/sys/icmp_in.c,l:36,o:907+7]]"
+      }
+    },
+    {
+      "id": "78625",
+      "source": "28493",
+      "target": "23473",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/lfputc.c,l:30,o:684+7]]"
+      }
+    },
+    {
+      "id": "78631",
+      "source": "17724",
+      "target": "13441",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/dsseek.c,l:28,o:621+6]]"
+      }
+    },
+    {
+      "id": "78681",
+      "source": "22726",
+      "target": "22422",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/udpsend.c,l:32,o:868+6]]"
+      }
+    },
+    {
+      "id": "78719",
+      "source": "4529",
+      "target": "19381",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/arp_in.c,l:36,o:954+7], [f:/Xinu/sys/arp_in.c,l:56,o:1563+7], [f:/Xinu/sys/arp_in.c,l:62,o:1641+7]]"
+      }
+    },
+    {
+      "id": "78723",
+      "source": "19651",
+      "target": "23473",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/lfseek.c,l:31,o:686+7]]"
+      }
+    },
+    {
+      "id": "78744",
+      "source": "27642",
+      "target": "4529",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/netin.c,l:34,o:806+6]]"
+      }
+    },
+    {
+      "id": "78746",
+      "source": "27642",
+      "target": "7536",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/netin.c,l:39,o:896+7]]"
+      }
+    },
+    {
+      "id": "78748",
+      "source": "27642",
+      "target": "21978",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/netin.c,l:44,o:985+5]]"
+      }
+    },
+    {
+      "id": "78750",
+      "source": "8093",
+      "target": "22726",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/rwhod.c,l:75,o:1930+7]]"
+      }
+    },
+    {
+      "id": "78772",
+      "source": "22579",
+      "target": "23473",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/lfgetc.c,l:34,o:764+7]]"
+      }
+    },
+    {
+      "id": "78790",
+      "source": "7771",
+      "target": "19381",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/route.c,l:41,o:1181+7]]"
+      }
+    },
+    {
+      "id": "78848",
+      "source": "21978",
+      "target": "20788",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/ip_in.c,l:29,o:619+7]]"
+      }
+    },
+    {
+      "id": "78856",
+      "source": "17828",
+      "target": "13441",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/dswrite.c,l:26,o:586+6]]"
+      }
+    },
+    {
+      "id": "78857",
+      "source": "4039",
+      "target": "22422",
+      "tags": [
+        "XCSG.Language.C",
+        "XCSG.Call",
+        "XCSG.ModelElement",
+        "XCSG.Edge",
+        "##index"
+      ],
+      "attributes": {
+        "XCSG.sourceCorrespondence": "[[f:/Xinu/sys/netout.c,l:32,o:785+6]]"
+      }
+    }
+  ],
+  "selection": {
+    "nodes": [],
+    "edges": []
+  }
+}
